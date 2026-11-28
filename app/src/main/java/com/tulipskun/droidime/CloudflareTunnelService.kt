@@ -24,6 +24,12 @@ class CloudflareTunnelService : Service() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, notification("Starting Named Tunnel"))
+        // A start clears the last failure: a reader looking at the page must see
+        // the attempt in front of them, not the reason an earlier one ended.
+        getSharedPreferences("droid_mcp", MODE_PRIVATE).edit()
+            .remove("tunnel_error")
+            .putString("tunnel_status", "Starting Named Tunnel…")
+            .apply()
         executor.execute {
             try {
                 ensureMcpServer()
@@ -49,7 +55,7 @@ class CloudflareTunnelService : Service() {
                 } else {
                     savedToken ?: throw IllegalStateException("Save CF_TOKEN to provision the Named Tunnel")
                 }
-                startTunnel(token, deviceName)
+                superviseTunnel(token, deviceName)
             } catch (error: Throwable) {
                 val message = error.message ?: "Cloudflare Named Tunnel failed"
                 Log.e(LOG_TAG, "Tunnel startup failed: " + redact(message), error)
@@ -70,7 +76,49 @@ class CloudflareTunnelService : Service() {
         if (!McpService.isRunning) throw IllegalStateException("MCP server could not be started")
     }
 
-    private fun startTunnel(token: String, deviceName: String) {
+    /**
+     * Keeps the tunnel up for as long as the service is meant to be running.
+     *
+     * A tunnel that ends is started again, because the reasons it ends are the
+     * ones a phone meets every day — a network that changed under it, an edge
+     * connection that dropped — and coming back up on its own is the whole point
+     * of running this as a foreground service. Only a run of failures is reported
+     * and stops the service, so one bad minute is not a dead device.
+     */
+    private fun superviseTunnel(token: String, deviceName: String) {
+        var attempt = 0
+        while (!stopping) {
+            attempt += 1
+            val ended = try {
+                runTunnel(token, deviceName)
+            } catch (error: Throwable) {
+                if (stopping) return
+                val message = error.message ?: "Cloudflare Named Tunnel failed"
+                Log.e(LOG_TAG, "tunnel start failed: " + redact(message), error)
+                message
+            }
+            if (stopping) return
+            if (attempt >= MAX_STARTS) {
+                setState(false, null, ended)
+                stopSelf()
+                return
+            }
+            Log.w(LOG_TAG, redact("tunnel ended ($ended); starting it again (attempt " + (attempt + 1) + ")"))
+            setState(false, DeviceEndpoint.endpoint(deviceName), null)
+            try {
+                Thread.sleep(START_BACKOFF_MS * attempt)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+    }
+
+    /**
+     * One run of cloudflared, until it ends. The return value says why it ended,
+     * in words a reader can act on — never a number from a process wrapper.
+     */
+    private fun runTunnel(token: String, deviceName: String): String {
         val binary = TermuxCloudflaredInstaller.ensureInstalled(this)
         val shellHome = "/data/local/tmp/droidime-cloudflared/home"
         val shellTmp = "/data/local/tmp/droidime-cloudflared/tmp"
@@ -120,22 +168,26 @@ class CloudflareTunnelService : Service() {
                 }
             }
         }
-        val exitCode = try { started.waitFor() } catch (_: InterruptedException) {
+        val exitCode = try {
+            started.waitFor()
+        } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            -1
+            null
+        } catch (error: Throwable) {
+            // Shizuku's process wrapper can throw "process hasn't exited" when it
+            // is asked for a code, and this used to be reported as the tunnel's
+            // own failure — the phone showed "Named Tunnel: process hasn't
+            // exited" and stayed offline however healthy the tunnel had been. The
+            // end of the stream is the fact; the code is only a detail.
+            Log.w(LOG_TAG, "tunnel exit code unavailable: " + (error.message ?: "no reason"))
+            null
         }
         process = null
-        if (!stopping) {
-            val detail = recent.joinToString(" | ").takeLast(MAX_ERROR_CHARS)
-            val message = if (detail.isBlank()) {
-                "cloudflared exited with code $exitCode"
-            } else {
-                "cloudflared exited with code $exitCode: $detail"
-            }
-            Log.e(LOG_TAG, redact(message))
-            setState(false, null, message)
-            stopSelf()
-        }
+        if (stopping) return "stopped"
+        val detail = recent.joinToString(" | ").takeLast(MAX_ERROR_CHARS)
+        val message = tunnelEndedMessage(exitCode, detail)
+        Log.e(LOG_TAG, redact(message))
+        return message
     }
 
     private fun resolveEdgeAddresses(): List<String> {
@@ -221,6 +273,22 @@ class CloudflareTunnelService : Service() {
             value.replace(Regex("(?i)(--token\\s+|token[=: ]+)\\S+")) { it.groupValues[1] + "<REDACTED>" }
                 .replace(Regex("eyJ[A-Za-z0-9+/=_-]{24,}"), "<REDACTED_TOKEN>")
         private const val NOTIFICATION_ID = 8788
+
+        /** How many times one service start puts the tunnel back up before giving up. */
+        private const val MAX_STARTS = 3
+
+        /** How long the first restart waits; each later one waits this much longer. */
+        private const val START_BACKOFF_MS = 3_000L
+
+        /**
+         * What to say when a tunnel ended. An unknown exit code is not a failure:
+         * a wrapper that cannot answer for a process says nothing about whether
+         * the tunnel was up, and this message outlives the moment it was written.
+         */
+        internal fun tunnelEndedMessage(exitCode: Int?, detail: String): String {
+            val head = if (exitCode == null) "cloudflared ended" else "cloudflared exited with code $exitCode"
+            return if (detail.isBlank()) head else "$head: $detail"
+        }
         private const val MAX_OUTPUT_LINES = 12
         private const val MAX_ERROR_CHARS = 700
 
