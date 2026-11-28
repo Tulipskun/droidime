@@ -207,11 +207,20 @@ class MainActivity : Activity() {
                 refreshRemoteStatus()
             }
         })
+        // A plain field, deliberately. As a password field it masked what was
+        // pasted and, on at least one phone, silently dropped most of an injected
+        // key sequence: a 53-character token arrived as five and "Provision Named
+        // Tunnel" failed with "Authentication failed", which reads as a bad key
+        // rather than a bad paste. The token is a secret either way — it is stored
+        // encrypted the moment it is saved — and being able to see it while
+        // pasting it is what makes a wrong paste visible instead of mysterious.
         val apiTokenField = EditText(this).apply {
             hint = "Paste Cloudflare API token (CF_TOKEN)"
             textSize = 15f
             setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            typeface = android.graphics.Typeface.MONOSPACE
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = rounded(inputColor, dp(10))
         }
