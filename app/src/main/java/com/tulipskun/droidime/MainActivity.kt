@@ -832,7 +832,12 @@ class MainActivity : Activity() {
      * credential in every process listing and in the shell history.
      */
     private fun importTokenIfAsked(intent: Intent?) {
-        if (intent == null || !intent.getBooleanExtra(EXTRA_IMPORT_TOKEN, false)) return
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_IMPORT_TUNNEL, false)) {
+            intent.removeExtra(EXTRA_IMPORT_TUNNEL)
+            importTunnelToken()
+        }
+        if (!intent.getBooleanExtra(EXTRA_IMPORT_TOKEN, false)) return
         intent.removeExtra(EXTRA_IMPORT_TOKEN)
         val file = File(filesDir, TOKEN_FILE)
         executor.execute {
@@ -949,6 +954,40 @@ class MainActivity : Activity() {
             startNamedTunnelService()
         } catch (error: Throwable) {
             remoteTunnelStatus.text = error.message ?: "Unable to start Named Tunnel"
+        }
+    }
+
+    /**
+     * Saves the tunnel's own credential from `files/tunnel_token` and runs it.
+     *
+     * Provisioning — the tunnel, its DNS record, its ingress and the registry
+     * entry — is something a machine with a Cloudflare API token does; what a
+     * phone needs to *run* is the tunnel token alone. Handing that over lets a
+     * phone that cannot hold a working CF_TOKEN still serve its MCP endpoint,
+     * which is the part that has to survive a reboot.
+     */
+    private fun importTunnelToken() {
+        val file = File(filesDir, TUNNEL_FILE)
+        executor.execute {
+            val token = try {
+                if (file.isFile) file.readText().trim() else ""
+            } catch (error: Throwable) {
+                Log.w("DroidIME", "import_tunnel: cannot read " + file, error)
+                ""
+            }
+            if (token.isBlank()) return@execute
+            TunnelTokenStore.save(this, token)
+            file.delete()
+            val deviceName = DeviceEndpoint.getOrCreateName(this)
+            remotePrefs.edit()
+                .putString("device_name", deviceName)
+                .putString("tunnel_token_device_name", deviceName)
+                .remove("tunnel_error")
+                .apply()
+            runOnUiThread {
+                refreshRemoteStatus()
+                startNamedTunnelService()
+            }
         }
     }
 
@@ -1553,7 +1592,11 @@ class MainActivity : Activity() {
         /** `-e provision true`: and provision the Named Tunnel with it. */
         const val EXTRA_PROVISION = "provision"
 
+        /** `-e import_tunnel true`: save the tunnel's own token from `files/tunnel_token`. */
+        const val EXTRA_IMPORT_TUNNEL = "import_tunnel"
+
         private const val TOKEN_FILE = "cf_token"
+        private const val TUNNEL_FILE = "tunnel_token"
     }
 
     private fun exportTouchHistory() {
