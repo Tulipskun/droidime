@@ -11,6 +11,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.util.Log
+import java.io.File
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -40,6 +42,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var status: TextView
     private lateinit var setupStatus: TextView
@@ -807,6 +810,56 @@ class MainActivity : Activity() {
 
         onSelect = { destination -> showDestination(destination) }
         if (wide) showDestination(destinations[0]) else showOverview()
+
+        // A token can be handed to the app instead of typed into it: an install
+        // with no keyboard, a paste an automation cannot deliver, a phone whose
+        // IME drops injected characters. The file is read once, saved encrypted,
+        // and removed; nothing about it stays on disk in the clear.
+        window.decorView.post { importTokenIfAsked(intent) }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        importTokenIfAsked(intent)
+    }
+
+    /**
+     * `am start … -e import_token true [-e provision true]` hands this app the
+     * CF_TOKEN from `files/cf_token`, which root can write without a keyboard.
+     *
+     * The extra is a path, not a token: a credential on a command line is a
+     * credential in every process listing and in the shell history.
+     */
+    private fun importTokenIfAsked(intent: Intent?) {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_IMPORT_TOKEN, false)) return
+        intent.removeExtra(EXTRA_IMPORT_TOKEN)
+        val file = File(filesDir, TOKEN_FILE)
+        executor.execute {
+            val token = try {
+                if (file.isFile) file.readText().trim() else ""
+            } catch (error: Throwable) {
+                Log.w("DroidIME", "import_token: cannot read " + file, error)
+                ""
+            }
+            runOnUiThread {
+                if (token.isBlank()) {
+                    Toast.makeText(this, "No token file to import", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                try {
+                    CloudflareApiTokenStore.save(this, token)
+                    file.delete()
+                    refreshRemoteStatus()
+                    Toast.makeText(this, "CF_TOKEN imported", Toast.LENGTH_SHORT).show()
+                    if (intent.getBooleanExtra(EXTRA_PROVISION, false)) {
+                        provisionNamedTunnel(DeviceEndpoint.getOrCreateName(this))
+                    }
+                } catch (error: Throwable) {
+                    Toast.makeText(this, error.message ?: "Unable to save CF_TOKEN", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -1493,6 +1546,14 @@ class MainActivity : Activity() {
     companion object {
         private const val MAX_ATTEMPTS = 3
         private const val SHIZUKU_PERMISSION_REQUEST = 2001
+
+        /** `-e import_token true`: save the CF_TOKEN held in `files/cf_token`. */
+        const val EXTRA_IMPORT_TOKEN = "import_token"
+
+        /** `-e provision true`: and provision the Named Tunnel with it. */
+        const val EXTRA_PROVISION = "provision"
+
+        private const val TOKEN_FILE = "cf_token"
     }
 
     private fun exportTouchHistory() {
