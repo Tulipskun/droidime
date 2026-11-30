@@ -36,25 +36,14 @@ class CloudflareTunnelService : Service() {
                 val deviceName = DeviceEndpoint.getOrCreateName(this)
                 require(DeviceEndpoint.isValid(deviceName)) { "Enter a valid device name" }
                 val prefs = getSharedPreferences("droid_mcp", MODE_PRIVATE)
-                val apiToken = CloudflareApiTokenStore.read(this)
+                // The tunnel token is the credential that *runs* the tunnel. When
+                // this device already holds one for its own name, that is the whole
+                // job: provisioning again would make every start depend on a
+                // Cloudflare API token — a credential the phone does not need once
+                // the tunnel, its DNS record and its ingress exist.
                 val savedToken = TunnelTokenStore.read(this)
-                val managedId = prefs.getString("cf_tunnel_id", null)
-                val managedName = prefs.getString("cf_tunnel_device_name", null)
-                val tokenDeviceName = prefs.getString("tunnel_token_device_name", null)
-                val isApiManaged = !managedId.isNullOrBlank() &&
-                    managedName == deviceName && tokenDeviceName == deviceName
-                val token = if (!apiToken.isNullOrBlank() && (!isApiManaged || savedToken.isNullOrBlank())) {
-                    val result = CloudflareProvisioner.provision(this, apiToken, deviceName)
-                    TunnelTokenStore.save(this, result.tunnelToken)
-                    prefs.edit()
-                        .putString("tunnel_token_device_name", deviceName)
-                        .putString("tunnel_status", "Cloudflare resources configured")
-                        .remove("tunnel_error")
-                        .apply()
-                    result.tunnelToken
-                } else {
-                    savedToken ?: throw IllegalStateException("Save CF_TOKEN to provision the Named Tunnel")
-                }
+                    ?.takeIf { it.isNotBlank() && prefs.getString("tunnel_token_device_name", null) == deviceName }
+                val token = savedToken ?: provision(deviceName, prefs)
                 superviseTunnel(token, deviceName)
             } catch (error: Throwable) {
                 val message = error.message ?: "Cloudflare Named Tunnel failed"
@@ -63,6 +52,20 @@ class CloudflareTunnelService : Service() {
                 stopSelf()
             }
         }
+    }
+
+    private fun provision(deviceName: String, prefs: android.content.SharedPreferences): String {
+        val apiToken = CloudflareApiTokenStore.read(this)
+            ?: throw IllegalStateException("Save CF_TOKEN to provision the Named Tunnel")
+        require(apiToken.isNotBlank()) { "Save CF_TOKEN to provision the Named Tunnel" }
+        val result = CloudflareProvisioner.provision(this, apiToken, deviceName)
+        TunnelTokenStore.save(this, result.tunnelToken)
+        prefs.edit()
+            .putString("tunnel_token_device_name", deviceName)
+            .putString("tunnel_status", "Cloudflare resources configured")
+            .remove("tunnel_error")
+            .apply()
+        return result.tunnelToken
     }
 
     private fun ensureMcpServer() {
