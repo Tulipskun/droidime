@@ -3,7 +3,9 @@ package com.tulipskun.droidime
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 // Apps cannot exec() binaries from their own data directory: SELinux labels those files
 // app_data_file and denies execute even with mode 755. The tunnel already requires Shizuku, so
@@ -40,16 +42,32 @@ internal object ShizukuShell {
         val output = ByteArrayOutputStream()
         val reader = Thread { process.inputStream.use { it.copyTo(output) } }
         reader.start()
-        val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-        if (!finished) {
+        // Process.waitFor(timeout, unit) is the JDK's default implementation: it polls
+        // exitValue(), and Shizuku's remote wrapper answers that with
+        // IllegalArgumentException("process hasn't exited") while the command is simply
+        // still running. That turned every successful shell command into a failure — the
+        // installer could never copy cloudflared, so the tunnel never started at all.
+        // The wait is done here instead, on the plain waitFor() Shizuku does implement.
+        val exitCode = AtomicInteger(-1)
+        val exited = CountDownLatch(1)
+        val waiter = Thread {
+            try {
+                exitCode.set(process.waitFor())
+            } catch (_: Throwable) {
+                // A wrapper that cannot report the code is not a command that failed;
+                // the status is unknown (-1) and the caller decides what that means.
+            } finally {
+                exited.countDown()
+            }
+        }
+        waiter.start()
+        if (!exited.await(timeoutSeconds, TimeUnit.SECONDS)) {
             process.destroy()
             reader.join(2_000L)
+            waiter.join(2_000L)
             throw IllegalStateException("Shizuku command timed out")
         }
         reader.join(2_000L)
-        // Shizuku's Process wrapper can report "process hasn't exited" from exitValue() even
-        // after waitFor() succeeded. waitFor() itself always returns the real exit code.
-        val exitCode = process.waitFor()
-        return Result(exitCode, output.toString(Charsets.UTF_8.name()).trim())
+        return Result(exitCode.get(), output.toString(Charsets.UTF_8.name()).trim())
     }
 }
