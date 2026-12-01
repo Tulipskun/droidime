@@ -127,6 +127,20 @@ jobs:
         run: |
           test -s .signing-key/release.keystore
           install -m 600 .signing-key/release.keystore app/release.keystore
+      # Robolectric downloads its android-all jars from Maven while the tests run,
+      # and a runner that cannot reach Maven fails every Robolectric test with an
+      # IOException that has nothing to do with the code. Keeping the jars between
+      # runs turns that into a first-run cost instead of a coin flip on every push.
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric
+            ~/.gradle/caches/modules-2/files-2.1/org.robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('app/build.gradle*', 'build.gradle*') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
       - name: Upload keyboard render previews
