@@ -77,7 +77,7 @@ object ShellRecorder {
         val metrics = context.resources.displayMetrics
         val width = even(minOf(FRAME_WIDTH, metrics.widthPixels))
         val height = even((metrics.heightPixels.toLong() * width / metrics.widthPixels).toInt())
-        meta = VideoPackets.size(width, height)
+        meta = VideoPackets.frame(VideoPackets.KIND_META, VideoPackets.size(width, height))
         val command = "screenrecord --time-limit 0 --size ${width}x$height " +
             "--bit-rate $BIT_RATE --output-format=h264 -"
         val started = try {
