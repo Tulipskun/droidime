@@ -96,6 +96,16 @@ object ScreenStreamer {
             }
         }, handler)
 
+        // Android refuses to create a virtual display for a projection without a
+        // registered callback — the callback is how a revoked projection is noticed
+        // — so it is registered before the display exists, not after it.
+        media.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() {
+                Log.i(TAG, "projection stopped by the system or the owner")
+                stop()
+            }
+        }, handler)
+
         val created = try {
             media.createVirtualDisplay(
                 "droidime-screen",
@@ -113,15 +123,6 @@ object ScreenStreamer {
             worker.quitSafely()
             return false
         }
-
-        // Android 14 stops a projection whose callback is not registered, and the
-        // person can revoke it from the status bar at any time.
-        media.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() {
-                Log.i(TAG, "projection stopped by the system or the owner")
-                stop()
-            }
-        }, handler)
 
         projection = media
         display = created
