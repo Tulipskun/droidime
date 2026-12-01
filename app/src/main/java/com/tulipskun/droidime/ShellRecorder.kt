@@ -28,9 +28,6 @@ object ShellRecorder {
     /** Bits per second: a phone's UI compresses well, motion needs the rest. */
     private const val BIT_RATE = 2_000_000
 
-    /** The longest session `screenrecord` will take; it is restarted when it ends. */
-    private const val SESSION_SECONDS = 180
-
     /** How long to wait before trying again after the recorder stops by itself. */
     private const val RESTART_MS = 1_000L
 
@@ -81,10 +78,7 @@ object ShellRecorder {
         val width = even(minOf(FRAME_WIDTH, metrics.widthPixels))
         val height = even((metrics.heightPixels.toLong() * width / metrics.widthPixels).toInt())
         meta = VideoPackets.frame(VideoPackets.KIND_META, VideoPackets.size(width, height))
-        // A time limit of 0 — "no limit" — writes the parameter sets and then goes
-        // quiet on this ROM, so the recorder is given the longest session it will
-        // take and restarted when it ends. Three minutes of picture beats none.
-        val command = "screenrecord --time-limit $SESSION_SECONDS --size ${width}x$height " +
+        val command = "screenrecord --time-limit 0 --size ${width}x$height " +
             "--bit-rate $BIT_RATE --output-format=h264 -"
         val started = try {
             ShizukuShell.newProcess(command)
