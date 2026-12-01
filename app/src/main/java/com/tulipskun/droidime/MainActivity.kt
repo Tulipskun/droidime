@@ -1651,7 +1651,7 @@ class MainActivity : Activity() {
                 showLiveState()
                 return
             }
-            McpService.startProjection(this, resultCode, data)
+            ScreenShareService.start(this, resultCode, data)
             window.decorView.postDelayed({ showLiveState() }, 1200)
             return
         }
