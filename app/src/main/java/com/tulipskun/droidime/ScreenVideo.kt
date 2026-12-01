@@ -35,6 +35,9 @@ object ScreenVideo {
     const val KIND_KEY = 3
     const val KIND_DELTA = 4
 
+    /** The encoded picture's size, as two big-endian ints, so a decoder can be built. */
+    const val KIND_META = 5
+
     private const val MIME = "video/avc"
     private const val FRAME_RATE = 30
     private const val BITRATE = 2_000_000
@@ -46,6 +49,7 @@ object ScreenVideo {
     private var thread: HandlerThread? = null
 
     @Volatile private var running = false
+    @Volatile private var size: ByteArray? = null
     @Volatile private var sps: ByteArray? = null
     @Volatile private var pps: ByteArray? = null
     @Volatile private var lastKey: ByteArray? = null
@@ -59,6 +63,7 @@ object ScreenVideo {
         listeners.add(listener)
         // A reader that arrives late needs the parameter sets and a key frame before
         // anything it is sent can be decoded.
+        size?.let { listener(packet(KIND_META, it)) }
         sps?.let { listener(packet(KIND_SPS, it)) }
         pps?.let { listener(packet(KIND_PPS, it)) }
         lastKey?.let { listener(it) }
@@ -143,6 +148,11 @@ object ScreenVideo {
             return false
         }
 
+        size = ByteArray(8).also {
+            putInt(it, 0, width)
+            putInt(it, 4, height)
+        }
+        announce(packet(KIND_META, size!!))
         projection = media
         display = created
         encoder = codec
@@ -167,6 +177,7 @@ object ScreenVideo {
         sps = null
         pps = null
         lastKey = null
+        size = null
     }
 
     /** Takes packets out of the encoder for as long as it runs. */
@@ -237,6 +248,13 @@ object ScreenVideo {
         copy.get(chunk)
         out.write(chunk)
         return out.toByteArray()
+    }
+
+    private fun putInt(bytes: ByteArray, at: Int, value: Int) {
+        bytes[at] = (value ushr 24).toByte()
+        bytes[at + 1] = (value ushr 16).toByte()
+        bytes[at + 2] = (value ushr 8).toByte()
+        bytes[at + 3] = value.toByte()
     }
 
     private fun even(value: Int): Int = if (value % 2 == 0) value else value - 1
