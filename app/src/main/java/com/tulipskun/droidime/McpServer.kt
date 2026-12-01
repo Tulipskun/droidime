@@ -10,12 +10,21 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 
 private const val STREAM_PATH = "/stream"
 
 /** A stream frame is smaller than a tool's picture: many of them are sent. */
 private const val STREAM_WIDTH = 540
 private const val STREAM_QUALITY = 60
+
+/** The video stream's path, beside the picture one. */
+private const val VIDEO_PATH = "/stream.h264"
+
+/** A packet that cannot be written within eight of them is a packet dropped. */
+private const val VIDEO_QUEUE_DEPTH = 8
+private const val VIDEO_POLL_MILLIS = 200L
 
 /** How fast a live frame may leave, and how often to look for a new one. */
 private const val LIVE_MIN_GAP_MILLIS = 60L
@@ -88,6 +97,11 @@ class McpServer(
                     // them, which is what "see the screen" means.
                     if (path == endpointPath + STREAM_PATH) {
                         streamPictures(output)
+                        return
+                    }
+
+                    if (path == endpointPath + VIDEO_PATH) {
+                        streamVideo(output)
                         return
                     }
 
@@ -257,6 +271,53 @@ class McpServer(
             }
         } catch (_: Throwable) {
             // The reader closed the stream. That is how a stream ends, not a fault.
+        }
+    }
+
+    /**
+     * The screen as video: framed H.264 packets, sent as the phone makes them.
+     *
+     * This is the fast path. A picture a frame is a capture, a copy and a JPEG —
+     * about a third of a second on this hardware — while the encoder is fed by the
+     * display itself, so thirty packets a second is the encoder's business, not
+     * this thread's. A reader that is slower than the encoder loses the oldest
+     * packet rather than holding the encoder back, because a live picture that is
+     * late is worth less than one that skips.
+     */
+    private fun streamVideo(output: BufferedOutputStream) {
+        if (!ScreenVideo.isRunning()) {
+            writeResponse(output, 409, "text/plain", "no projection")
+            return
+        }
+        try {
+            output.write(
+                (
+                    "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: application/x-droidime-h264\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Connection: close\r\n\r\n"
+                    ).toByteArray(StandardCharsets.US_ASCII)
+            )
+            output.flush()
+            val queue = ArrayBlockingQueue<ByteArray>(VIDEO_QUEUE_DEPTH)
+            val listener: (ByteArray) -> Unit = { packet ->
+                if (!queue.offer(packet)) {
+                    queue.poll()
+                    queue.offer(packet)
+                }
+            }
+            ScreenVideo.addListener(listener)
+            try {
+                while (running && ScreenVideo.isRunning()) {
+                    val packet = queue.poll(VIDEO_POLL_MILLIS, TimeUnit.MILLISECONDS) ?: continue
+                    output.write(packet)
+                    output.flush()
+                }
+            } finally {
+                ScreenVideo.removeListener(listener)
+            }
+        } catch (_: Throwable) {
+            // The reader closed the stream: that is the end of it, not a fault.
         }
     }
 

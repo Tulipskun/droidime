@@ -51,7 +51,12 @@ class ScreenShareService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!ScreenStreamer.start(this, code, data)) {
+        // Both paths are started from the one consent: the video for a viewer that
+        // can decode it, the pictures for a viewer that cannot.
+        val video = ScreenVideo.start(this, code, data)
+        val pictures = video || ScreenStreamer.start(this, code, data)
+        Log.i(TAG, "projection accepted: video=" + video + " pictures=" + pictures)
+        if (!pictures) {
             Log.w(TAG, "the projection was not accepted")
             stopSelf()
         }
@@ -59,6 +64,7 @@ class ScreenShareService : Service() {
     }
 
     override fun onDestroy() {
+        ScreenVideo.stop()
         ScreenStreamer.stop()
         super.onDestroy()
     }
