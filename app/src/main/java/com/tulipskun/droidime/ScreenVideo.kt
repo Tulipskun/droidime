@@ -183,6 +183,9 @@ object ScreenVideo {
     /** Takes packets out of the encoder for as long as it runs. */
     private fun drain(codec: MediaCodec) {
         val info = MediaCodec.BufferInfo()
+        var seen = 0L
+        var lastPts = 0L
+        var windowStart = System.currentTimeMillis()
         while (running) {
             val index = try {
                 codec.dequeueOutputBuffer(info, 10_000)
@@ -210,6 +213,18 @@ object ScreenVideo {
                     if (!config) {
                         val framed = packet(if (key) KIND_KEY else KIND_DELTA, bytes)
                         if (key) lastKey = framed
+                        seen++
+                        if (seen % 30L == 0L) {
+                            val now = System.currentTimeMillis()
+                            val pts = if (lastPts == 0L) 0L else (info.presentationTimeUs - lastPts) / 1000
+                            Log.i(
+                                TAG,
+                                "30 packets in " + (now - windowStart) + " ms, last pts step " + pts +
+                                    " ms, " + info.size + " bytes"
+                            )
+                            windowStart = now
+                        }
+                        lastPts = info.presentationTimeUs
                         announce(framed)
                     }
                 }
