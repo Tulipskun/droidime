@@ -35,7 +35,7 @@ object ScreenStreamer {
     private const val TAG = "DroidIME-Screen"
 
     /** Width of a frame; the phone's own width when it is narrower than this. */
-    const val FRAME_WIDTH = 540
+    const val FRAME_WIDTH = 432
 
     /** JPEG quality: a UI reads perfectly well at this, and every byte is sent. */
     private const val FRAME_QUALITY = 55
@@ -146,43 +146,57 @@ object ScreenStreamer {
     }
 
     /**
-     * One captured frame as JPEG. Rows are copied through because a plane's stride
-     * is padded to the hardware's liking and a bitmap is not.
+     * One captured frame as JPEG.
+     *
+     * Three things are reused rather than remade for every frame, because at a
+     * few frames a second none of them is free: the byte array the pixels are
+     * copied into, the bitmap those pixels are drawn on, and the buffer the JPEG
+     * is written to. A plane whose stride already matches the width is taken in
+     * one read instead of a row at a time.
      */
+    private var pixels = ByteArray(0)
+    private var canvas: Bitmap? = null
+    private var jpeg = ByteArrayOutputStream(96 * 1024)
+
     private fun encode(image: Image): ByteArray {
         val plane = image.planes[0]
-        val pixels = plane.buffer
+        val buffer = plane.buffer
         val rowStride = plane.rowStride
         val pixelStride = plane.pixelStride
         val width = image.width
         val height = image.height
-        val row = ByteArray(width * pixelStride)
-        val packed = ByteArray(width * 4 * height)
-        for (y in 0 until height) {
-            pixels.position(y * rowStride)
-            pixels.get(row, 0, minOf(row.size, pixels.remaining()))
-            if (pixelStride == 4) {
-                System.arraycopy(row, 0, packed, y * width * 4, width * 4)
-            } else {
-                for (x in 0 until width) {
-                    val from = x * pixelStride
-                    val to = (y * width + x) * 4
-                    packed[to] = row[from]
-                    packed[to + 1] = row[from + 1]
-                    packed[to + 2] = row[from + 2]
-                    packed[to + 3] = row[from + 3]
+        val needed = width * height * 4
+        if (pixels.size != needed) pixels = ByteArray(needed)
+
+        if (pixelStride == 4 && rowStride == width * 4) {
+            buffer.position(0)
+            buffer.get(pixels, 0, minOf(needed, buffer.remaining()))
+        } else {
+            val row = ByteArray(width * pixelStride)
+            for (y in 0 until height) {
+                buffer.position(y * rowStride)
+                buffer.get(row, 0, minOf(row.size, buffer.remaining()))
+                if (pixelStride == 4) {
+                    System.arraycopy(row, 0, pixels, y * width * 4, width * 4)
+                } else {
+                    for (x in 0 until width) {
+                        val from = x * pixelStride
+                        val to = (y * width + x) * 4
+                        pixels[to] = row[from]
+                        pixels[to + 1] = row[from + 1]
+                        pixels[to + 2] = row[from + 2]
+                        pixels[to + 3] = row[from + 3]
+                    }
                 }
             }
         }
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(packed))
-        val out = ByteArrayOutputStream(64 * 1024)
-        try {
-            bitmap.compress(Bitmap.CompressFormat.JPEG, FRAME_QUALITY, out)
-        } finally {
-            bitmap.recycle()
-        }
-        return out.toByteArray()
+
+        val bitmap = canvas?.takeIf { it.width == width && it.height == height && !it.isRecycled }
+            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { canvas = it }
+        bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(pixels))
+        jpeg.reset()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, FRAME_QUALITY, jpeg)
+        return jpeg.toByteArray()
     }
 
     /** The intent an Activity asks consent with. */
