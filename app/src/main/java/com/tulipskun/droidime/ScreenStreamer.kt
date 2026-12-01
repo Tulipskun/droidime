@@ -44,6 +44,7 @@ object ScreenStreamer {
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var thread: HandlerThread? = null
+    private var consumer: HandlerThread? = null
     private var frameWidth = FRAME_WIDTH
     private var frameHeight = 0
 
@@ -79,7 +80,12 @@ object ScreenStreamer {
 
         val worker = HandlerThread("droidime-screen").also { it.start() }
         val handler = Handler(worker.looper)
-        val images = ImageReader.newInstance(frameWidth, frameHeight, PixelFormat.RGBA_8888, 2)
+        // The reader listens on its own thread: the display's callbacks and the
+        // copy of a frame would otherwise take turns, and the display produces
+        // frames far faster than one copy every third of a second.
+        val consumer = HandlerThread("droidime-screen-frames").also { it.start() }
+        val frames = Handler(consumer.looper)
+        val images = ImageReader.newInstance(frameWidth, frameHeight, PixelFormat.RGBA_8888, 4)
         images.setOnImageAvailableListener({ source ->
             val image = try {
                 source.acquireLatestImage()
@@ -97,7 +103,7 @@ object ScreenStreamer {
             } finally {
                 image.close()
             }
-        }, handler)
+        }, frames)
 
         // Android refuses to create a virtual display for a projection without a
         // registered callback — the callback is how a revoked projection is noticed
@@ -131,6 +137,7 @@ object ScreenStreamer {
         display = created
         reader = images
         thread = worker
+        this.consumer = consumer
         running = true
         return true
     }
@@ -142,10 +149,12 @@ object ScreenStreamer {
         try { reader?.close() } catch (_: Throwable) {}
         try { projection?.stop() } catch (_: Throwable) {}
         try { thread?.quitSafely() } catch (_: Throwable) {}
+        try { consumer?.quitSafely() } catch (_: Throwable) {}
         display = null
         reader = null
         projection = null
         thread = null
+        consumer = null
     }
 
     /**
