@@ -12,7 +12,6 @@ import java.util.Locale
 class DroidImeApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        instance = this
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             try {
@@ -31,14 +30,5 @@ class DroidImeApp : Application() {
             if (previous != null) previous.uncaughtException(thread, error)
             else android.os.Process.killProcess(android.os.Process.myPid())
         }
-    }
-
-    companion object {
-        /** The one Application, for code that has no context of its own to hold. */
-        @Volatile
-        private var instance: DroidImeApp? = null
-
-        fun application(): DroidImeApp =
-            instance ?: throw IllegalStateException("the application is not up yet")
     }
 }

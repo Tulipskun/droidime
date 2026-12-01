@@ -40,8 +40,7 @@ class McpService : Service() {
             server = McpServer(
                 CloudflareTunnelConfig.LOCAL_PORT,
                 ShizukuBridge(this, preferences, pointerOverlay),
-                DeviceEndpoint.path(deviceName),
-                this
+                DeviceEndpoint.path(deviceName)
             )
             server!!.start()
             isRunning = true

@@ -33,8 +33,7 @@ private const val LIVE_IDLE_MILLIS = 10L
 class McpServer(
     private val port: Int,
     private val executor: ShizukuBridge,
-    private val endpointPath: String,
-    private val context: android.content.Context
+    private val endpointPath: String
 ) {
     private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
@@ -286,13 +285,8 @@ class McpServer(
      * late is worth less than one that skips.
      */
     private fun streamVideo(output: BufferedOutputStream) {
-        // Two ways to see the screen, one stream. A projection is the picture the
-        // phone makes when its owner has said yes; without one, `screenrecord` runs
-        // as the shell — no dialog, no root — and is asked to start because a
-        // viewer has arrived.
-        val projection = ScreenVideo.isRunning()
-        if (!projection && !ShellRecorder.start(context)) {
-            writeResponse(output, 409, "text/plain", "no screen capture available")
+        if (!ScreenVideo.isRunning()) {
+            writeResponse(output, 409, "text/plain", "no projection")
             return
         }
         try {
@@ -312,15 +306,15 @@ class McpServer(
                     queue.offer(packet)
                 }
             }
-            if (projection) ScreenVideo.addListener(listener) else ShellRecorder.addListener(context, listener)
+            ScreenVideo.addListener(listener)
             try {
-                while (running && (if (projection) ScreenVideo.isRunning() else ShellRecorder.isRunning())) {
+                while (running && ScreenVideo.isRunning()) {
                     val packet = queue.poll(VIDEO_POLL_MILLIS, TimeUnit.MILLISECONDS) ?: continue
                     output.write(packet)
                     output.flush()
                 }
             } finally {
-                if (projection) ScreenVideo.removeListener(listener) else ShellRecorder.removeListener(listener)
+                ScreenVideo.removeListener(listener)
             }
         } catch (_: Throwable) {
             // The reader closed the stream: that is the end of it, not a fault.
