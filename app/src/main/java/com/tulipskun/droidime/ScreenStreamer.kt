@@ -87,8 +87,11 @@ object ScreenStreamer {
                 null
             } ?: return@setOnImageAvailableListener
             try {
+                val started = System.nanoTime()
                 latest = encode(image)
-                count.incrementAndGet()
+                val took = (System.nanoTime() - started) / 1_000_000
+                val taken = count.incrementAndGet()
+                if (taken % 30L == 0L) Log.i(TAG, "frame " + taken + ": encode " + took + " ms")
             } catch (error: Throwable) {
                 Log.w(TAG, "frame dropped: " + (error.message ?: "no reason"))
             } finally {

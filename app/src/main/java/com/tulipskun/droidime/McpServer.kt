@@ -208,6 +208,8 @@ class McpServer(
             )
             output.flush()
             var sent = -1L
+            var sentTotal = 0L
+            var sentAt = System.currentTimeMillis()
             while (running) {
                 // A projection hands over the display's own frames, tens of
                 // milliseconds each; `screencap` costs about three quarters of a
@@ -246,6 +248,12 @@ class McpServer(
                 output.write(frame)
                 output.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
                 output.flush()
+                sentTotal++
+                if (sentTotal % 60L == 0L) {
+                    val now = System.currentTimeMillis()
+                    Log.i("DroidIME-MCP", "stream: 60 frames in " + (now - sentAt) + " ms")
+                    sentAt = now
+                }
             }
         } catch (_: Throwable) {
             // The reader closed the stream. That is how a stream ends, not a fault.
