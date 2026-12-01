@@ -42,7 +42,11 @@ class CorrectionUndoTest {
 
     private fun suggestion(text: String, replaceLen: Int, append: String): Any {
         val cls = Class.forName("com.tulipskun.droidime.DroidImeService\$Suggestion")
-        val ctor = cls.declaredConstructors.first()
+        // A data class with a defaulted field has more than one constructor, and
+        // "the first declared one" is whatever the JVM happens to list first: this
+        // asked a synthetic six-argument constructor for four arguments and failed
+        // on some runners while passing on others.
+        val ctor = cls.declaredConstructors.first { it.parameterCount == 4 }
         ctor.isAccessible = true
         return ctor.newInstance(text, replaceLen, append, 0)
     }
