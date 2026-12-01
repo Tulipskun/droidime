@@ -11,6 +11,12 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 
+private const val STREAM_PATH = "/stream"
+
+/** A stream frame is smaller than a tool's picture: many of them are sent. */
+private const val STREAM_WIDTH = 540
+private const val STREAM_QUALITY = 60
+
 class McpServer(
     private val port: Int,
     private val executor: ShizukuBridge,
@@ -70,6 +76,16 @@ class McpServer(
                     val path = parts[1].substringBefore('?')
                     val headers = readHeaders(input)
                     val keepAlive = headers["connection"]?.lowercase()?.contains("keep-alive") == true
+
+                    // A picture stream, for a pane that wants to watch instead of
+                    // asking again and again. One screenshot per request costs a
+                    // whole round trip per frame; a multipart stream spends that
+                    // once and then sends frames as fast as the phone can take
+                    // them, which is what "see the screen" means.
+                    if (path == endpointPath + STREAM_PATH) {
+                        streamPictures(output)
+                        return
+                    }
 
                     if (path != endpointPath) {
                         writeResponse(output, 404, "application/json", error(null, -32601, "Not found"), keepAlive = keepAlive)
@@ -165,6 +181,48 @@ class McpServer(
                     cors = true
                 )
             }
+        }
+    }
+
+    /**
+     * Writes frames until the reader goes away.
+     *
+     * `multipart/x-mixed-replace` is the oldest browser trick there is and the
+     * right one here: each part is a JPEG with its own length, so the reader
+     * paints every part as it arrives and never asks for one. There is no rate
+     * limit to tune — `screencap` takes about 200 ms, and that is the rate.
+     */
+    private fun streamPictures(output: BufferedOutputStream) {
+        try {
+            output.write(
+                (
+                    "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n" +
+                        "Cache-Control: no-store\r\n" +
+                        "Connection: close\r\n\r\n"
+                    ).toByteArray(StandardCharsets.US_ASCII)
+            )
+            output.flush()
+            while (running) {
+                val frame = try {
+                    executor.screenshotJpeg(STREAM_WIDTH, STREAM_QUALITY)
+                } catch (error: Throwable) {
+                    Log.e("DroidIME-MCP", "stream frame failed", error)
+                    break
+                }
+                output.write("--frame\r\n".toByteArray(StandardCharsets.US_ASCII))
+                output.write(
+                    (
+                        "Content-Type: image/jpeg\r\n" +
+                            "Content-Length: " + frame.size + "\r\n\r\n"
+                        ).toByteArray(StandardCharsets.US_ASCII)
+                )
+                output.write(frame)
+                output.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
+                output.flush()
+            }
+        } catch (_: Throwable) {
+            // The reader closed the stream. That is how a stream ends, not a fault.
         }
     }
 

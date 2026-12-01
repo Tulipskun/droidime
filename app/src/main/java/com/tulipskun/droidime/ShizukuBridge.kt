@@ -901,6 +901,34 @@ class ShizukuBridge(
         return xml
     }
 
+    /**
+     * One frame for the live picture stream, as a JPEG [maxWidth] pixels wide.
+     *
+     * A stream sends many pictures where a tool call sends one, so what matters
+     * here is the cost per frame: a JPEG at a third of the width is a fraction of
+     * the bytes of the PNG and still reads as a phone's UI, and the capture
+     * itself — `screencap`, about 200 ms — is the floor on how fast a picture can
+     * be taken at all.
+     */
+    fun screenshotJpeg(maxWidth: Int, quality: Int): ByteArray {
+        val png = runCommand("screencap -p").stdout
+        val source = BitmapFactory.decodeByteArray(png, 0, png.size)
+            ?: throw IllegalStateException("Unable to decode screenshot")
+        val width = minOf(maxWidth, source.width).coerceAtLeast(1)
+        val height = (source.height.toLong() * width / source.width).toInt().coerceAtLeast(1)
+        val scaled = if (width == source.width) source else Bitmap.createScaledBitmap(source, width, height, true)
+        val out = ByteArrayOutputStream()
+        try {
+            if (!scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
+                throw IllegalStateException("Unable to encode a screen frame")
+            }
+        } finally {
+            if (scaled !== source) scaled.recycle()
+            source.recycle()
+        }
+        return out.toByteArray()
+    }
+
     fun screenshot(): ByteArray {
         val png = runCommand("screencap -p").stdout
         val source = BitmapFactory.decodeByteArray(png, 0, png.size)
