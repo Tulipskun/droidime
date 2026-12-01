@@ -17,6 +17,10 @@ private const val STREAM_PATH = "/stream"
 private const val STREAM_WIDTH = 540
 private const val STREAM_QUALITY = 60
 
+/** How fast a live frame may leave, and how often to look for a new one. */
+private const val LIVE_MIN_GAP_MILLIS = 60L
+private const val LIVE_IDLE_MILLIS = 10L
+
 class McpServer(
     private val port: Int,
     private val executor: ShizukuBridge,
@@ -203,12 +207,34 @@ class McpServer(
                     ).toByteArray(StandardCharsets.US_ASCII)
             )
             output.flush()
+            var sent = -1L
             while (running) {
-                val frame = try {
-                    executor.screenshotJpeg(STREAM_WIDTH, STREAM_QUALITY)
-                } catch (error: Throwable) {
-                    Log.e("DroidIME-MCP", "stream frame failed", error)
-                    break
+                // A projection hands over the display's own frames, tens of
+                // milliseconds each; `screencap` costs about three quarters of a
+                // second and is the rate only when nobody has agreed to share the
+                // screen. Either way this is one loop, and the pane cannot tell.
+                val live = ScreenStreamer.isRunning()
+                val frame: ByteArray?
+                if (live) {
+                    val taken = ScreenStreamer.count.get()
+                    if (taken == sent) {
+                        Thread.sleep(LIVE_IDLE_MILLIS)
+                        continue
+                    }
+                    sent = taken
+                    frame = ScreenStreamer.latestJpeg()
+                    if (frame == null) {
+                        Thread.sleep(LIVE_IDLE_MILLIS)
+                        continue
+                    }
+                    Thread.sleep(LIVE_MIN_GAP_MILLIS)
+                } else {
+                    frame = try {
+                        executor.screenshotJpeg(STREAM_WIDTH, STREAM_QUALITY)
+                    } catch (error: Throwable) {
+                        Log.e("DroidIME-MCP", "stream frame failed", error)
+                        break
+                    }
                 }
                 output.write("--frame\r\n".toByteArray(StandardCharsets.US_ASCII))
                 output.write(

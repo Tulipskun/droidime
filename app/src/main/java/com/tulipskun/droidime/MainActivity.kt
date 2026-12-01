@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var remoteMcpToggle: TextView
     private lateinit var remoteTunnelToggle: TextView
     private lateinit var remoteTunnelStatus: TextView
+    private lateinit var remoteLiveStatus: TextView
     private lateinit var remoteEndpoint: TextView
     private lateinit var tokenSavedStatus: TextView
     private lateinit var webhookField: EditText
@@ -172,6 +173,21 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, dp(6))
         })
         remoteCard.addView(actionButton("Allow display over other apps") { requestOverlayPermission() })
+        remoteLiveStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(bodyColor)
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        remoteCard.addView(remoteLiveStatus)
+        remoteCard.addView(actionButton("Share this screen live") { requestScreenShare() })
+        remoteCard.addView(TextView(this).apply {
+            text = "Without this, a viewer gets about one frame a second. With it, the phone " +
+                "sends its own frames and the picture moves. Android asks once per session; " +
+                "a reboot ends it."
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(0, 0, 0, dp(6))
+        })
         remoteMcpToggle = actionButton("Start MCP Server") { toggleMcpServer() }
         remoteCard.addView(remoteMcpToggle)
         val deviceNameField = EditText(this).apply {
@@ -991,6 +1007,24 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestScreenShare() {
+        val intent = ScreenStreamer.consentIntent(this)
+        if (intent == null) {
+            Toast.makeText(this, "This phone has no screen sharing", Toast.LENGTH_LONG).show()
+            return
+        }
+        startActivityForResult(intent, SCREEN_SHARE_REQUEST)
+    }
+
+    private fun showLiveState() {
+        val status = remoteLiveStatus ?: return
+        status.text = if (ScreenStreamer.isRunning()) {
+            "Live screen shared · the picture moves"
+        } else {
+            "Live screen not shared · about one frame a second"
+        }
+    }
+
     private fun provisionNamedTunnel(deviceName: String) {
         val apiToken = try {
             CloudflareApiTokenStore.read(this)
@@ -1596,6 +1630,7 @@ class MainActivity : Activity() {
         const val EXTRA_IMPORT_TUNNEL = "import_tunnel"
 
         private const val TOKEN_FILE = "cf_token"
+        private const val SCREEN_SHARE_REQUEST = 4802
         private const val TUNNEL_FILE = "tunnel_token"
     }
 
@@ -1610,6 +1645,16 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SCREEN_SHARE_REQUEST) {
+            if (!ScreenStreamer.accepted(resultCode) || data == null) {
+                Toast.makeText(this, "Screen sharing was refused", Toast.LENGTH_SHORT).show()
+                showLiveState()
+                return
+            }
+            McpService.startProjection(this, resultCode, data)
+            window.decorView.postDelayed({ showLiveState() }, 1200)
+            return
+        }
         if (requestCode != 4801 || resultCode != RESULT_OK || data?.data == null) return
         try {
             val events = org.json.JSONArray()
