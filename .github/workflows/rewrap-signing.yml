@@ -52,21 +52,25 @@ jobs:
             -srcstorepass "$OLD_STORE_PASS" \
             -srcalias "$ALIAS" \
             -srckeypass "$OLD_KEY_PASS" \
-            -destkeystore keyrepo/release.keystore \
+            -destkeystore /tmp/after.keystore \
             -deststoretype PKCS12 \
             -destalias "$ALIAS" \
             -deststorepass "$NEW_STORE_PASS" \
             -destkeypass "$NEW_STORE_PASS"
 
-          after=$(keytool -list -v -keystore keyrepo/release.keystore \
+          after=$(keytool -list -v -keystore /tmp/after.keystore \
             -storepass "$NEW_STORE_PASS" -alias "$ALIAS" | grep -E "SHA256:")
           echo "after:  $after"
 
           if [ "$before" != "$after" ]; then
             echo "error: the certificate changed; refusing to keep the new keystore" >&2
-            git -C keyrepo checkout -- release.keystore
             exit 1
           fi
+
+          # Only overwrite the checked-in keystore once the new one is proven to
+          # hold the same key pair. keytool refuses to open an existing
+          # destination with a different password, so it is written beside it.
+          cp /tmp/after.keystore keyrepo/release.keystore
 
           {
             echo "# Signing material for the DroidIME Android app."
