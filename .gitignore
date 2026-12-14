@@ -9,6 +9,7 @@ captures/
 *.keystore
 *.jks
 .signing-key/
+app/signing.properties
 .DS_Store
 render/
 /*.png

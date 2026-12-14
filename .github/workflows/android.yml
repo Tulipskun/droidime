@@ -126,7 +126,9 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           test -s .signing-key/release.keystore
+          test -s .signing-key/signing.properties
           install -m 600 .signing-key/release.keystore app/release.keystore
+          install -m 600 .signing-key/signing.properties app/signing.properties
       # Robolectric downloads its android-all jars from Maven while the tests run,
       # and a runner that cannot reach Maven fails every Robolectric test with an
       # IOException that has nothing to do with the code. Keeping the jars between
@@ -152,17 +154,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
       - name: Build APK
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             gradle --no-daemon assembleDebug
           else
-            test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Missing ANDROID_KEYSTORE_PASSWORD repository secret"; exit 1; }
-            test -n "$ANDROID_KEY_ALIAS" || { echo "Missing ANDROID_KEY_ALIAS repository secret"; exit 1; }
-            test -n "$ANDROID_KEY_PASSWORD" || { echo "Missing ANDROID_KEY_PASSWORD repository secret"; exit 1; }
+            test -s app/signing.properties || { echo "Missing app/signing.properties; the signing key was not staged"; exit 1; }
             gradle --no-daemon assembleRelease
           fi
       - name: Replace the single latest release
@@ -182,4 +178,5 @@ jobs:
       - name: Remove signing key
         if: always() && github.event_name != 'pull_request'
         run: |
-          rm -f app/release.keystore .signing-key/release.keystore
+          rm -f app/release.keystore app/signing.properties
+          rm -rf .signing-key

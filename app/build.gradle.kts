@@ -1,6 +1,31 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+// The signing material is not in this repository: the keystore and the
+// signing.properties that describes it arrive together from the private
+// Tulipskun/droidime-key repo -- CI stages them over a read-only deploy key,
+// and a local build copies them by hand. Neither the alias nor the password is
+// a repository secret any more, so one build script describes both apps in the
+// family.
+//
+// No key material means an unsigned build, as before. A keystore without its
+// properties would mean signing with a key nobody described, so that stops
+// instead: an APK signed by the wrong key forces every phone to uninstall
+// first, and that is not something to discover after a release.
+val signing: Properties? =
+    file("signing.properties").takeIf { it.exists() }?.let { f ->
+        Properties().apply { f.inputStream().use { load(it) } }
+    }
+
+if (file("release.keystore").exists() && signing == null) {
+    throw GradleException(
+        "release.keystore is present but signing.properties is not. Both come " +
+            "from the private Tulipskun/droidime-key repo; copy them together."
+    )
 }
 
 android {
@@ -32,16 +57,21 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file("release.keystore")
-            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            if (signing != null) {
+                storeFile = file(signing.getProperty("storeFile"))
+                storeType = signing.getProperty("storeType")
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
         }
     }
 
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            if (signing != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
