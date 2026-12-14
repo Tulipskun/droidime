@@ -54,7 +54,7 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 
 ## Release
 
-Pushes to `main` build a signed APK plus `cloudflared-binaries.zip` and replace the single `latest` GitHub release. The signing key is fetched from the private `droidime-key` repository, and `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` must be set as repository secrets. Pull requests only build a debug APK.
+Pushes to `main` build a signed APK plus `cloudflared-binaries.zip` and replace the single `latest` GitHub release. The signing key and the `signing.properties` that describes it — alias, store password, key password — are checked out together from the private `droidime-key` repository over the read-only `DROIDIME_KEY_SSH_KEY` deploy key. There are no signing secrets on this repository. Pull requests only build a debug APK.
 
 ## Credits
 
