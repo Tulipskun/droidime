@@ -14,6 +14,9 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
 private const val STREAM_PATH = "/stream"
+private const val HEALTHZ_PATH = "/healthz"
+private const val SCREEN_PATH = "/screen"
+private const val TOOL_PATH = "/tool"
 
 /** A stream frame is smaller than a tool's picture: many of them are sent. */
 private const val STREAM_WIDTH = 540
@@ -65,7 +68,7 @@ class McpServer(
         executor.close()
     }
 
-    private fun handle(socket: Socket) {
+    internal fun handle(socket: Socket) {
         socket.use { s ->
             val output = BufferedOutputStream(s.getOutputStream())
 
@@ -105,13 +108,76 @@ class McpServer(
                         return
                     }
 
-                    if (path != endpointPath) {
+                    val isHealthz = path == endpointPath + HEALTHZ_PATH
+                    val isScreen = path == endpointPath + SCREEN_PATH
+                    val isTool = path == endpointPath + TOOL_PATH
+                    val isMcp = path == endpointPath
+
+                    if (!isMcp && !isHealthz && !isScreen && !isTool) {
                         writeResponse(output, 404, "application/json", error(null, -32601, "Not found"), keepAlive = keepAlive)
                         if (keepAlive) continue else return
                     }
 
                     if (method == "OPTIONS") {
                         writeResponse(output, 204, null, null, cors = true, keepAlive = keepAlive)
+                        if (keepAlive) continue else return
+                    }
+
+                    if (isHealthz) {
+                        if (method != "GET") {
+                            writeResponse(output, 405, "application/json", error(null, -32601, "Method not allowed"), cors = true, keepAlive = keepAlive)
+                        } else {
+                            val device = endpointPath.trimStart('/')
+                            val body = JSONObject().put("ok", true).put("device", device).toString()
+                            writeResponse(output, 200, "application/json", body, cors = true, keepAlive = keepAlive)
+                        }
+                        if (keepAlive) continue else return
+                    }
+
+                    if (isScreen) {
+                        if (method != "GET") {
+                            writeResponse(output, 405, "application/json", error(null, -32601, "Method not allowed"), cors = true, keepAlive = keepAlive)
+                        } else {
+                            try {
+                                val png = executor.screenshot()
+                                if (png.isEmpty()) {
+                                    writeResponse(output, 503, "text/plain", "Screenshot unavailable", cors = true, keepAlive = keepAlive)
+                                } else {
+                                    writeResponse(output, 200, "image/png", png, cors = true, keepAlive = keepAlive)
+                                }
+                            } catch (e: SecurityException) {
+                                writeResponse(output, 403, "text/plain", e.message ?: "Permission denied", cors = true, keepAlive = keepAlive)
+                            } catch (e: Throwable) {
+                                writeResponse(output, 503, "text/plain", e.message ?: "Screenshot unavailable", cors = true, keepAlive = keepAlive)
+                            }
+                        }
+                        if (keepAlive) continue else return
+                    }
+
+                    if (isTool) {
+                        if (method != "POST") {
+                            writeResponse(output, 405, "application/json", error(null, -32601, "Method not allowed"), cors = true, keepAlive = keepAlive)
+                            if (keepAlive) continue else return
+                        }
+                        val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
+                        if (contentLength < 0 || contentLength > MAX_BODY) throw ProtocolException(\"body too large\", -32600)
+                        val bodyBytes = if (contentLength > 0) readExactly(input, contentLength) else ByteArray(0)
+                        try {
+                            val req = try { JSONObject(String(bodyBytes, StandardCharsets.UTF_8)) } catch (e: org.json.JSONException) { throw ProtocolException(e.message ?: \"invalid json\", -32700) }
+                            val name = req.optString("name").ifBlank { req.optString("tool") }
+                            val id = req.opt("id")
+                            if (name.isBlank()) {
+                                writeResponse(output, 400, "application/json", error(id, -32602, "Missing tool name"), cors = true, keepAlive = keepAlive)
+                            } else {
+                                val args = req.optJSONObject("arguments") ?: JSONObject()
+                                val toolResult = callTool(name, args)
+                                writeResponse(output, 200, "application/json", result(id, toolResult), cors = true, keepAlive = keepAlive)
+                            }
+                        } catch (e: IllegalArgumentException) {
+                            writeResponse(output, 400, "application/json", error(null, -32602, e.message ?: "Invalid tool request"), cors = true, keepAlive = keepAlive)
+                        } catch (e: Throwable) {
+                            writeResponse(output, 500, "application/json", error(null, -32603, e.message ?: "Tool execution failed"), cors = true, keepAlive = keepAlive)
+                        }
                         if (keepAlive) continue else return
                     }
 
@@ -746,7 +812,11 @@ class McpServer(
         cors: Boolean = false,
         keepAlive: Boolean = false
     ) {
-        val bytes = body?.toString()?.toByteArray(StandardCharsets.UTF_8) ?: ByteArray(0)
+        val bytes = when (body) {
+            is ByteArray -> body
+            null -> ByteArray(0)
+            else -> body.toString().toByteArray(StandardCharsets.UTF_8)
+        }
 
         val headers = buildString {
             append("HTTP/1.1 ")
