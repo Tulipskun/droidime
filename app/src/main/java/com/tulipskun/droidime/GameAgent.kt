@@ -11,11 +11,8 @@ import android.util.Base64
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -165,7 +162,8 @@ class GameAgent(
                     )
             )
 
-        val response = postDecision(
+        val response = DecisionApi.post(
+            apiKey,
             JSONObject()
                 .put("model", DECISION_MODEL)
                 .put("input", input)
@@ -184,30 +182,6 @@ class GameAgent(
                 "tokens",
                 response.optJSONObject("usage")?.optInt("total_tokens", 0) ?: 0
             )
-    }
-
-    private fun postDecision(body: JSONObject): JSONObject {
-        val connection = (URL(DECISION_URL).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 20000
-            readTimeout = 45000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("x-goog-api-key", apiKey)
-        }
-        try {
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            val text = String(bytes, Charsets.UTF_8)
-            if (status !in 200..299) {
-                throw IllegalStateException("Decision API HTTP $status: " + text.take(300))
-            }
-            return JSONObject(text)
-        } finally {
-            connection.disconnect()
-        }
     }
 
     private fun formatDecision(decision: JSONObject): String =
@@ -280,8 +254,7 @@ class GameAgent(
 
     companion object {
         private const val TAG = "DroidIME-Agent"
-        const val DECISION_MODEL = "gemini-decision-2"
-        private const val DECISION_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
+        const val DECISION_MODEL = DecisionApi.MODEL
         private const val MIN_DIRECTION_CONFIDENCE = 0.55
         private const val JUMP_THRESHOLD = 0.60
         private const val DASH_THRESHOLD = 0.65

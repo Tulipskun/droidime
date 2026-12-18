@@ -33,6 +33,8 @@ class ShizukuBridge(
 
     fun preferences(): SharedPreferences = preferences
 
+    fun appContext(): Context = context.applicationContext
+
     fun screenDimensions(): Pair<Int, Int> {
         val size = screenSize()
         return size.width to size.height

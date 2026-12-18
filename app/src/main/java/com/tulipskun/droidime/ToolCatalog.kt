@@ -92,6 +92,24 @@ object ToolCatalog {
         )))
         put(tool("screen_size", "Return the screen width and height in pixels. Call this once before choosing coordinates.", schema()))
         put(tool("ui_hierarchy", "Dump the accessibility hierarchy as XML: text, resource ids and pixel bounds for every visible node. Cheaper than a screenshot and precise enough to tap by bounds.", schema()))
+        put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Requires a Gemini API key saved in DroidIME settings.", schema(
+            "questions" to JSONObject()
+                .put("type", "object")
+                .put("description", "Map of question id to a question object. type is noul (yes/no), choice (pick one criteria key), or score (rubric array). Example: {\"is_installed\":{\"type\":\"noul\",\"instructions\":\"Is the app installed?\"}}"),
+            "input" to JSONObject()
+                .put("type", "string")
+                .put("description", "Optional text context about the app, game or goal."),
+            "include_image" to JSONObject()
+                .put("type", "boolean")
+                .put("description", "Send a screenshot of the current screen, default true."),
+            "include_ui" to JSONObject()
+                .put("type", "boolean")
+                .put("description", "Also include the accessibility UI hierarchy as text, default false."),
+            "resolution" to JSONObject()
+                .put("type", "string")
+                .put("description", "Screenshot resolution: low, medium, high or ultra_high. Default low."),
+            required = listOf("questions")
+        )))
     }
 
     private fun pointArray(): JSONObject =

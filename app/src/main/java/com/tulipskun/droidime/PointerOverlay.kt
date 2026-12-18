@@ -19,10 +19,10 @@ import android.util.Log
  * Draws a visible pointer on top of every app so a human can see where the agent
  * is about to act.
  *
- * The cursor stays on screen between actions (it does not disappear after the
- * tap animation ends), so a person watching the device can always see the last
- * position the agent used. The window is never touchable and never focusable,
- * so it cannot intercept or disturb the input events it is illustrating.
+ * After an action finishes, the pointer stays visible for a short moment so the
+ * last position can be read, then hides itself instead of covering the screen
+ * indefinitely. The window is never touchable and never focusable, so it cannot
+ * intercept or disturb the input events it is illustrating.
  */
 class PointerOverlay(private val context: Context) {
 
@@ -181,6 +181,7 @@ class PointerOverlay(private val context: Context) {
 
         private var mode = Mode.IDLE
         private var progress = 0f
+        private var hidden = true
 
         private var lastX = 0f
         private var lastY = 0f
@@ -244,14 +245,20 @@ class PointerOverlay(private val context: Context) {
 
         private val label = StringBuilder()
 
+        private val hideRunnable = Runnable {
+            hidden = true
+            invalidate()
+        }
+
         private val tick = object : Runnable {
             override fun run() {
                 progress += STEP
                 if (progress >= 1f) {
                     progress = 1f
-                    // Keep a persistent cursor instead of clearing the canvas.
                     mode = Mode.IDLE
                     invalidate()
+                    removeCallbacks(hideRunnable)
+                    postDelayed(hideRunnable, HIDE_DELAY_MS)
                     return
                 }
                 invalidate()
@@ -309,21 +316,14 @@ class PointerOverlay(private val context: Context) {
 
         private fun restart() {
             removeCallbacks(tick)
+            removeCallbacks(hideRunnable)
+            hidden = false
             invalidate()
             postOnAnimation(tick)
         }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (!hasPosition && w > 0 && h > 0) {
-                lastX = w / 2f
-                lastY = h / 2f
-                hasPosition = true
-                invalidate()
-            }
-        }
-
         override fun onDraw(canvas: Canvas) {
+            if (hidden || !hasPosition) return
             when (mode) {
                 Mode.IDLE -> drawIdle(canvas)
                 Mode.TAP -> drawTap(canvas)
@@ -469,8 +469,9 @@ class PointerOverlay(private val context: Context) {
         }
 
         private companion object {
-            // ~1.4s at 60fps, plus a persistent cursor afterwards.
+            // ~1.4s animation, then keep the cursor readable for 1.5s before hiding.
             const val STEP = 0.012f
+            const val HIDE_DELAY_MS = 1500L
         }
     }
 }

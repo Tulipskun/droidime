@@ -475,7 +475,9 @@ class McpServer(
                                 "again with inspect_ui, ui_hierarchy, or screenshot to verify the expected result; " +
                                 "do not claim success from an action response alone. If verification fails, " +
                                 "re-observe and retry only when safe. wait_for_ui can wait for a visible text, " +
-                                "content description, or resource ID. For a deterministic multi-step path, send " +
+                                "content description, or resource ID. When a choice is ambiguous or needs " +
+                                "verification, call decision to ask Gemini Decision 2 closed-ended questions about " +
+                                "the current screen, then act on the probabilities. For a deterministic multi-step path, send " +
                                 "click_sequence with all coordinates in one call instead of several tap calls. " +
                                 "act_and_observe runs one action, waits for the UI to settle and returns a screenshot " +
                                 "in a single call; use it only when you need the screen immediately after acting. " +
@@ -622,6 +624,47 @@ class McpServer(
                         .put("resultType", "complete")
                         .put("content", JSONArray().put(toolTextItem(xml)))
                         .put("isError", false)
+                }
+
+                "decision" -> {
+                    val context = executor.appContext()
+                    val apiKey = GeminiKeyStore.read(context)
+                        ?: throw IllegalStateException(
+                            "Gemini API key is not saved in DroidIME settings"
+                        )
+                    val questions = args.getJSONObject("questions")
+                    val includeImage = args.optBoolean("include_image", true)
+                    val includeUi = args.optBoolean("include_ui", false)
+                    val resolution = args.optString("resolution", "low")
+                    val (width, height) = executor.screenDimensions()
+                    val state = StringBuilder("Android screen ${width}x$height pixels.")
+                    val note = args.optString("input", "")
+                    if (note.isNotBlank()) state.append(" Context: ").append(note)
+                    if (includeUi) {
+                        state.append(" UI hierarchy JSON: ")
+                            .append(executor.inspectUi().toString())
+                    }
+                    val input = JSONArray().put(
+                        JSONObject().put("type", "text").put("text", state.toString())
+                    )
+                    if (includeImage) {
+                        val png = executor.screenshot()
+                        input.put(
+                            JSONObject()
+                                .put("type", "image")
+                                .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
+                                .put("mime_type", "image/png")
+                                .put("resolution", resolution)
+                        )
+                    }
+                    val response = DecisionApi.post(
+                        apiKey,
+                        JSONObject()
+                            .put("model", DecisionApi.MODEL)
+                            .put("input", input)
+                            .put("questions", questions)
+                    )
+                    toolJson(response.toString(), response)
                 }
 
                 "screenshot" -> {
