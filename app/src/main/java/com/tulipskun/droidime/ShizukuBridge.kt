@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Parcel
 import android.os.SystemClock
 import android.util.DisplayMetrics
@@ -21,6 +20,8 @@ import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -984,46 +985,69 @@ class ShizukuBridge(
         val remote = "/data/local/tmp/droid_mcp_ui_" + android.os.Process.myPid() + "_" +
             Thread.currentThread().id + "_" + System.nanoTime() + ".xml"
 
-        try {
-            runCommand("uiautomator dump " + remote + " >/dev/null 2>&1 || true")
-            val xml = runCommand("cat " + remote).stdout.toString(StandardCharsets.UTF_8)
+        // One shell process does dump, read and cleanup, saving two Shizuku
+        // process starts per hierarchy call.
+        val xml = runCommand(
+            "uiautomator dump " + remote + " >/dev/null 2>&1 || true; " +
+                "cat " + remote + " 2>/dev/null; " +
+                "rm -f " + remote + " >/dev/null 2>&1 || true"
+        ).stdout.toString(StandardCharsets.UTF_8)
 
-            if (xml.isBlank()) {
-                throw IllegalStateException(
-                    "uiautomator produced no hierarchy; the foreground app may block accessibility dumps"
-                )
-            }
-
-            return xml
-        } finally {
-            try {
-                runCommand("rm -f " + remote + " >/dev/null 2>&1 || true")
-            } catch (_: Throwable) {
-                // Best-effort cleanup must not hide the original failure.
-            }
+        if (xml.isBlank()) {
+            throw IllegalStateException(
+                "uiautomator produced no hierarchy; the foreground app may block accessibility dumps"
+            )
         }
+        return xml
     }
 
     /**
-     * One frame for the live picture stream, as a JPEG [maxWidth] pixels wide.
-     *
-     * A stream sends many pictures where a tool call sends one, so what matters
-     * here is the cost per frame: a JPEG at a third of the width is a fraction of
-     * the bytes of the PNG and still reads as a phone's UI, and the capture
-     * itself — `screencap`, about 200 ms — is the floor on how fast a picture can
-     * be taken at all.
+     * Captures the display as raw screencap RGBA, which is much cheaper than
+     * asking screencap to PNG-compress the frame inside the device shell.
      */
-    fun screenshotJpeg(maxWidth: Int, quality: Int): ByteArray {
-        val png = runCommand("screencap -p").stdout
-        val source = BitmapFactory.decodeByteArray(png, 0, png.size)
-            ?: throw IllegalStateException("Unable to decode screenshot")
-        val width = minOf(maxWidth, source.width).coerceAtLeast(1)
-        val height = (source.height.toLong() * width / source.width).toInt().coerceAtLeast(1)
-        val scaled = if (width == source.width) source else Bitmap.createScaledBitmap(source, width, height, true)
+    private fun captureScreenBitmap(): Bitmap {
+        val raw = runCommand("screencap").stdout
+        if (raw.size < 16) {
+            throw IllegalStateException("screencap returned an empty frame")
+        }
+        val header = ByteBuffer.wrap(raw, 0, 12).order(ByteOrder.LITTLE_ENDIAN)
+        val width = header.int
+        val height = header.int
+        val format = header.int
+        if (width <= 0 || height <= 0) {
+            throw IllegalStateException("screencap returned an invalid frame size")
+        }
+        if (format != 1) {
+            throw IllegalStateException("Unsupported screencap pixel format: $format")
+        }
+        val pixelBytes = width.toLong() * height.toLong() * 4L
+        if (pixelBytes > Int.MAX_VALUE || pixelBytes > raw.size - 12L) {
+            throw IllegalStateException("screencap frame is incomplete")
+        }
+        val offset = raw.size - pixelBytes.toInt()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(raw, offset, pixelBytes.toInt()))
+        return bitmap
+    }
+
+    private fun encodeBitmap(
+        source: Bitmap,
+        scaled: Bitmap,
+        format: String,
+        quality: Int
+    ): ByteArray {
+        val compressFormat = when (format.lowercase()) {
+            "jpeg", "jpg" -> Bitmap.CompressFormat.JPEG
+            "png" -> Bitmap.CompressFormat.PNG
+            else -> throw IllegalArgumentException(
+                "Unsupported screenshot format: $format (use jpeg or png)"
+            )
+        }
+        val q = if (compressFormat == Bitmap.CompressFormat.PNG) 100 else quality.coerceIn(10, 100)
         val out = ByteArrayOutputStream()
         try {
-            if (!scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)) {
-                throw IllegalStateException("Unable to encode a screen frame")
+            if (!scaled.compress(compressFormat, q, out)) {
+                throw IllegalStateException("Unable to encode screenshot")
             }
         } finally {
             if (scaled !== source) scaled.recycle()
@@ -1032,38 +1056,43 @@ class ShizukuBridge(
         return out.toByteArray()
     }
 
-    fun screenshot(): ByteArray {
-        val png = runCommand("screencap -p").stdout
-        val source = BitmapFactory.decodeByteArray(png, 0, png.size)
-            ?: throw IllegalStateException("Unable to decode screenshot")
-
-        if (source.width <= MAX_SCREENSHOT_EDGE &&
-            source.height <= MAX_SCREENSHOT_EDGE
-        ) {
-            source.recycle()
-            return png
+    /** Fast screenshot for MCP vision: JPEG by default, bounded to [maxEdge]. */
+    fun screenshotImage(
+        format: String = "jpeg",
+        maxEdge: Int = DEFAULT_SCREENSHOT_EDGE,
+        quality: Int = DEFAULT_SCREENSHOT_QUALITY
+    ): ByteArray {
+        require(maxEdge in 160..4096) { "max_edge must be between 160 and 4096" }
+        require(quality in 10..100) { "quality must be between 10 and 100" }
+        val source = captureScreenBitmap()
+        val longest = maxOf(source.width, source.height)
+        val scaled = if (longest <= maxEdge) {
+            source
+        } else {
+            val scale = maxEdge.toFloat() / longest
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).toInt().coerceAtLeast(1),
+                (source.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
         }
-
-        val scale = MAX_SCREENSHOT_EDGE.toFloat() /
-            maxOf(source.width, source.height)
-        val width = (source.width * scale).toInt().coerceAtLeast(1)
-        val height = (source.height * scale).toInt().coerceAtLeast(1)
-        val resized = Bitmap.createScaledBitmap(source, width, height, true)
-
-        return try {
-            ByteArrayOutputStream().use { output ->
-                if (!resized.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-                    throw IllegalStateException("Unable to encode resized screenshot")
-                }
-                output.toByteArray()
-            }
-        } finally {
-            if (resized !== source) {
-                resized.recycle()
-            }
-            source.recycle()
-        }
+        return encodeBitmap(source, scaled, format, quality)
     }
+
+    /**
+     * One frame for the live picture stream, as a JPEG [maxWidth] pixels wide.
+     */
+    fun screenshotJpeg(maxWidth: Int, quality: Int): ByteArray {
+        val source = captureScreenBitmap()
+        val width = minOf(maxWidth, source.width).coerceAtLeast(1)
+        val height = (source.height.toLong() * width / source.width).toInt().coerceAtLeast(1)
+        val scaled = if (width == source.width) source else Bitmap.createScaledBitmap(source, width, height, true)
+        return encodeBitmap(source, scaled, "jpeg", quality)
+    }
+
+    fun screenshot(): ByteArray =
+        screenshotImage("png", MAX_SCREENSHOT_EDGE, 100)
 
 
     private fun parseUiNodes(xml: String): JSONArray {
@@ -1211,6 +1240,8 @@ class ShizukuBridge(
     companion object {
         private const val TAG = "DroidIME-Bridge"
         private const val MAX_SCREENSHOT_EDGE = 1500
+        private const val DEFAULT_SCREENSHOT_EDGE = 1080
+        private const val DEFAULT_SCREENSHOT_QUALITY = 70
         private const val MAX_UI_NODES = 250
         private const val TAP_HOLD_MILLIS = 40L
         private const val SWIPE_STEPS = 12

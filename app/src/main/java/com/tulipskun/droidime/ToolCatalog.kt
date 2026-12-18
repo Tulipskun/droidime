@@ -50,7 +50,7 @@ object ToolCatalog {
             "text" to JSONObject().put("type", "string"),
             required = listOf("text")
         )))
-        put(tool("inspect_ui", "Read the current Android UI hierarchy, including visible text, content descriptions, resource IDs, classes, bounds, and clickability.", schema()))
+        put(tool("inspect_ui", "Read the current Android UI hierarchy, including visible text, content descriptions, resource IDs, classes, bounds, and clickability. Canvas games and apps with no accessible nodes may return little; use screenshot for those.", schema()))
         put(tool("find_and_tap", "Find a visible Android UI element by text, content description, or resource ID and tap its center using Shizuku.", schema(
             "query" to JSONObject().put("type", "string"),
             required = listOf("query")
@@ -60,7 +60,14 @@ object ToolCatalog {
             "timeout_ms" to integer("maximum 30000 milliseconds, default 10000"),
             required = listOf("query")
         )))
-        put(tool("screenshot", "Capture the current screen as PNG.", schema()))
+        put(tool("screenshot", "Capture the current screen. Defaults to fast JPEG (max edge 1080, quality 70) to keep latency and vision tokens low. Prefer inspect_ui or ui_hierarchy for exact text, IDs and bounds when the app exposes nodes; for canvas games or apps with no accessible nodes, use screenshot (and decision) as the primary observation. Raise max_edge or use format=png only when fine visual detail is required.", schema(
+            "format" to JSONObject()
+                .put("type", "string")
+                .put("enum", JSONArray(listOf("jpeg", "png")))
+                .put("description", "image format, default jpeg"),
+            "max_edge" to integer("longest image edge in pixels, default 1080, range 160-4096"),
+            "quality" to integer("JPEG quality 10-100, default 70; ignored for PNG")
+        )))
         put(tool("click_sequence", "Tap several screen coordinates back to back in ONE call, with a fixed gap between taps. Use this for deterministic multi-tap paths (open menu, pick item, confirm) instead of separate tap calls, so the whole path costs one round trip.", schema(
             "sequence" to JSONObject()
                 .put("type", "array")

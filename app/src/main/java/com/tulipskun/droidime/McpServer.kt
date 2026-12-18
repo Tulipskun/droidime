@@ -468,7 +468,10 @@ class McpServer(
                                 "and y from the top edge. Call screen_size once to learn the bounds, and read " +
                                 "ui_hierarchy for exact node bounds before coordinate taps. " +
                                 "To observe: inspect_ui (structured JSON with text, content descriptions, " +
-                                "resource IDs, bounds and clickability), ui_hierarchy (XML, cheap), or screenshot (PNG). " +
+                                "resource IDs, bounds and clickability), ui_hierarchy (XML, cheap), or screenshot " +
+                                "(fast JPEG by default, bounded to 1080px; pass format=png only for fine detail). " +
+                                "Prefer text UI inspection for exact labels and bounds when nodes exist; for canvas games " +
+                                "or screens with no accessible nodes, use screenshot/decision as the primary visual observation. " +
                                 "Prefer find_and_tap for semantic targets; use coordinate gestures only when no " +
                                 "matching UI node exists. To act: tap, long_press, swipe, gesture, multi_touch, " +
                                 "key_event, input_text, click_sequence. After every state-changing action, observe " +
@@ -648,12 +651,16 @@ class McpServer(
                         JSONObject().put("type", "text").put("text", state.toString())
                     )
                     if (includeImage) {
-                        val png = executor.screenshot()
+                        val frame = executor.screenshotImage(
+                            "jpeg",
+                            DEFAULT_SCREENSHOT_MAX_EDGE,
+                            DEFAULT_SCREENSHOT_QUALITY
+                        )
                         input.put(
                             JSONObject()
                                 .put("type", "image")
-                                .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
-                                .put("mime_type", "image/png")
+                                .put("data", Base64.encodeToString(frame, Base64.NO_WRAP))
+                                .put("mime_type", "image/jpeg")
                                 .put("resolution", resolution)
                         )
                     }
@@ -668,7 +675,13 @@ class McpServer(
                 }
 
                 "screenshot" -> {
-                    val png = executor.screenshot()
+                    val format = args.optString("format", "jpeg").lowercase()
+                    val bytes = executor.screenshotImage(
+                        format = format,
+                        maxEdge = args.optInt("max_edge", DEFAULT_SCREENSHOT_MAX_EDGE),
+                        quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY)
+                    )
+                    val mimeType = if (format == "png") "image/png" else "image/jpeg"
 
                     JSONObject()
                         .put("resultType", "complete")
@@ -677,8 +690,8 @@ class McpServer(
                             JSONArray().put(
                                 JSONObject()
                                     .put("type", "image")
-                                    .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
-                                    .put("mimeType", "image/png")
+                                    .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                                    .put("mimeType", mimeType)
                             )
                         )
                         .put("isError", false)
@@ -702,12 +715,16 @@ class McpServer(
                         content.put(toolTextItem("action completed, screen observed"))
 
                         if (includeImage) {
-                            val png = executor.screenshot()
+                            val frame = executor.screenshotImage(
+                                "jpeg",
+                                DEFAULT_SCREENSHOT_MAX_EDGE,
+                                DEFAULT_SCREENSHOT_QUALITY
+                            )
                             content.put(
                                 JSONObject()
                                     .put("type", "image")
-                                    .put("data", Base64.encodeToString(png, Base64.NO_WRAP))
-                                    .put("mimeType", "image/png")
+                                    .put("data", Base64.encodeToString(frame, Base64.NO_WRAP))
+                                    .put("mimeType", "image/jpeg")
                             )
                         }
 
@@ -926,6 +943,8 @@ class McpServer(
         private const val MAX_BODY = 1024 * 1024
         // Only used by the opt-in act_and_observe tool. ARTEMIS settles 400ms
         // before observing; plain actions no longer pay this at all.
+        private const val DEFAULT_SCREENSHOT_MAX_EDGE = 1080
+        private const val DEFAULT_SCREENSHOT_QUALITY = 70
         private const val DEFAULT_SETTLE_MILLIS = 400L
         private const val DEFAULT_SEQUENCE_DELAY_MILLIS = 50L
         private const val DEFAULT_WAIT_FOR_UI_TIMEOUT_MILLIS = 10_000L

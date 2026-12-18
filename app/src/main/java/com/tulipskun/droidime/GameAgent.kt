@@ -75,7 +75,7 @@ class GameAgent(
         val trace = JSONArray()
 
         while (running.get() && steps < maxSteps) {
-            val frame = bridge.screenshot()
+            val frame = bridge.screenshotImage("jpeg", 1080, 70)
             val decision = decide(frame, width, height)
             steps++
             lastDecision = formatDecision(decision)
@@ -115,7 +115,7 @@ class GameAgent(
                 JSONObject()
                     .put("type", "image")
                     .put("data", Base64.encodeToString(frame, Base64.NO_WRAP))
-                    .put("mime_type", "image/png")
+                    .put("mime_type", "image/jpeg")
                     .put("resolution", "low")
             )
 
