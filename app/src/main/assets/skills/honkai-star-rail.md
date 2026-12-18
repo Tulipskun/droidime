@@ -32,6 +32,17 @@ To re-verify: crop the top-right HUD strip (x 55%-100%, y 0%-22%) and count icon
 - Verified tap for tab 3 (Cosmic Strife): **(825, 168) px** on 2400x1080 (locate bounds [750,135,900,202]). Manual fraction estimates from screenshots missed by ~50px vertically twice — prefer `locate` bounds for thin tab bars.
 - Cosmic Strife tab shows Currency Wars (left column) with Accumulated Points; its **Go button at (1756, 944) px** opens the "Currency Wars: Voyage Into the Canvas Season Update Details" popup (Details button + X close) — it does not start matchmaking directly.
 
+## Currency Wars: Voyage Into the Canvas (researched from wiki 2026-12-18, not yet verified in-run)
+- Auto-chess mode: 3 Planes; per node: Preparation Phase (buy/sell/deploy from Store with Gold Coins, buy EXP to raise slot/cost cap, refresh store) -> auto Battle. Team HP 80; lose nodes to lose HP; boss at Plane end. On-Field slots limited (0/3 at start, grows with EXP Level); Off-Field units still grant partial support.
+- Two Bond families drive team building:
+  - Faction Bonds (thresholds e.g. Intertwined Dreamscapes 2/4 = Black Swan/Evernight/Sparkle/The Dahlia/Acheron "Dance of Two" joint attacks; Galactic Voyager = per-member stat boosts, Fugue +20% Off-Field Strength; Trailblaze Silver Rail = earn Trailblaze Power after combat, spend in Trailblaze Store; Astropolis Merchant Guild = scales with 3-star units; Xianzhou Fleet, Beast Garden, Phantasmoon Games, High-Cloud Quintet, Stellaron Hunters, Grand Restaurant, Little Giant, Girls Band).
+  - School Bonds (DoT 5/7 summons Crimson Thorns; Break 4/6 Multi-Toughness Bar; AoE ATK 4/6 Soul damage transfer + boss damage taken; Follow-Up ATK 5/7; Combo 4/6; Elation 5/6 summons Aha with equipment; Counter, Summon, Energy, Heal, Defender).
+- Plot Armor: special buffs for 15 specific characters (+ own bonds: Joint Follow-Up ATK, Four-Dimensional Frenzy, Star Hunt Oath, Deliverer, Apprenticeship) — pick one carry and build around it.
+- Investment Strategy (chosen at nodes) and Investment Environment (chosen at run start; "Scent of Gunpowder" = start with 2 Basic Weapon Boxes) shape the run economy; Weapon Boxes upgrade equipment.
+- Voyage Companion (Escapade): random companion effect revealed at match start (e.g. Ashwolf); check it before locking the plan.
+- Starting hand observed 2026-12-18: Welt (Trailblaze Silver Rail + AoE ATK School), Fugue (Galactic Voyager + Break), Black Swan (Intertwined Dreamscapes + DoT, Off-Field). Team rule: commit to ONE School (DoT or Break) to threshold + ONE Faction with a low threshold (Dreamscapes at 2); don't spread. 1-cost Trial cards are placeholders — sell/replace when the core trait pieces appear in the Store.
+- Points rewards reset every 2 weeks (Mon 04:00 server time); winning one Standard Gambit clears the reward track.
+
 ## Known first-run flow (update as screens are observed)
 - App launch -> HoYoverse/Cognosphere splash -> possible resource download/update screen (wait, check percentage) -> login/account or notice dialogs -> main menu / lobby.
 - Once the main HUD is visible, identify the user's requested task (menu navigation, daily claims, battle, etc.) and confirm with the user before spending stamina/currency or making irreversible choices.
