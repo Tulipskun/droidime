@@ -156,10 +156,9 @@ class MainActivity : Activity() {
         val gameCard = card()
         gameCard.addView(sectionTitle("Game agent · Gemini Decision 2"))
         gameCard.addView(TextView(this).apply {
-            text = "Plays the current game on this device without exposing the MCP endpoint to a " +
-                "model. Each step takes a local screenshot, asks Gemini Decision 2 which way to " +
-                "move, and sends the answer to Shizuku as joystick and button input. The Gemini " +
-                "key is stored encrypted with Android Keystore."
+            text = "Plays the current game on this device. It takes a local screenshot, asks " +
+                "Gemini Decision 2 which way to move, and sends the answer through Shizuku. " +
+                "The Gemini key is stored encrypted with Android Keystore."
             textSize = 13f
             setTextColor(mutedColor)
             setPadding(0, 0, 0, dp(6))
@@ -251,22 +250,25 @@ class MainActivity : Activity() {
             refreshRemoteStatus()
         }
         gameCard.addView(gameStartButton)
-        mcpContent.addView(gameCard, sectionParams())
 
         val remoteCard = card()
         remoteCard.addView(sectionTitle("Remote control · MCP"))
         remoteCard.addView(TextView(this).apply {
-            text = "Expose Android control tools at https://${DeviceEndpoint.HOST}/<device-name>. Protect the gateway with Cloudflare Access: the MCP endpoint has no client login."
+            text = "Expose Android control tools at https://${DeviceEndpoint.HOST}/<device-name>. " +
+                "Cloudflare Access protects the gateway; the endpoint has no client login."
             textSize = 13f
             setTextColor(mutedColor)
             setPadding(0, 0, 0, dp(9))
         })
         remoteMcpStatus = TextView(this).apply {
-            textSize = 13f
+            textSize = 14f
             setTextColor(bodyColor)
             setPadding(0, dp(3), 0, dp(5))
         }
         remoteCard.addView(remoteMcpStatus)
+        remoteMcpToggle = actionButton("Start MCP Server") { toggleMcpServer() }
+        remoteCard.addView(remoteMcpToggle)
+        remoteCard.addView(sectionTitle("Device access"))
         remoteCard.addView(actionButton("Connect / authorize Shizuku") { requestShizuku() })
         remoteCard.addView(prefSwitch("Show pointer where the agent taps", "pointer_overlay", true))
         remoteCard.addView(TextView(this).apply {
@@ -282,6 +284,7 @@ class MainActivity : Activity() {
             setTextColor(bodyColor)
             setPadding(0, dp(12), 0, dp(4))
         }
+        remoteCard.addView(sectionTitle("Screen sharing"))
         remoteCard.addView(remoteLiveStatus)
         remoteCard.addView(actionButton("Share this screen live") { requestScreenShare() })
         remoteCard.addView(TextView(this).apply {
@@ -292,8 +295,7 @@ class MainActivity : Activity() {
             setTextColor(mutedColor)
             setPadding(0, 0, 0, dp(6))
         })
-        remoteMcpToggle = actionButton("Start MCP Server") { toggleMcpServer() }
-        remoteCard.addView(remoteMcpToggle)
+        remoteCard.addView(sectionTitle("Public endpoint"))
         val deviceNameField = EditText(this).apply {
             hint = "device-name"
             textSize = 15f
@@ -330,6 +332,7 @@ class MainActivity : Activity() {
                 refreshRemoteStatus()
             }
         })
+        remoteCard.addView(sectionTitle("Cloudflare Tunnel"))
         // A plain field, deliberately. As a password field it masked what was
         // pasted and, on at least one phone, silently dropped most of an injected
         // key sequence: a 53-character token arrived as five and "Provision Named
@@ -437,6 +440,7 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "MCP endpoint copied", Toast.LENGTH_SHORT).show()
             }
         })
+        remoteCard.addView(sectionTitle("Webhook"))
         webhookField = EditText(this).apply {
             hint = "https://example.com/webhook"
             textSize = 15f
@@ -754,7 +758,7 @@ class MainActivity : Activity() {
                 "⌨", keyboardContent
             ),
             Destination(
-                "MCP", "Shizuku, device name, Cloudflare Tunnel and webhook",
+                "MCP", "MCP server, Tunnel, device access and the game agent",
                 "↗", mcpContent
             ),
             Destination(
@@ -775,6 +779,7 @@ class MainActivity : Activity() {
             addView(learningCard, sectionParams())
         }
         mcpContent.addView(remoteCard, sectionParams())
+        mcpContent.addView(gameCard, sectionParams())
         appContent.apply {
             addView(updateCard, sectionParams())
             addView(logCard, sectionParams())
