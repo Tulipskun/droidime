@@ -121,6 +121,12 @@ object ToolCatalog {
             "name" to JSONObject().put("type", "string").put("description", "skill name, e.g. honkai-star-rail, aig, general-android"),
             required = listOf("name")
         )))
+        put(tool("locate", "Locate a visual object on the current screen using Gemini Decision 2 over a grid, returning its pixel center, bounds and confidence. Useful for canvas games, icons, chests or images where UI hierarchy has no nodes. Requires a saved Gemini API key.", schema(
+            "target" to JSONObject().put("type", "string").put("description", "object to find, e.g. golden treasure chest or blue confirm button"),
+            "grid" to integer("grid size per pass, 2-6, default 4"),
+            "refine" to JSONObject().put("type", "boolean").put("description", "do a second zoomed pass inside the selected cell, default true"),
+            required = listOf("target")
+        )))
         put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Requires a Gemini API key saved in DroidIME settings.", schema(
             "questions" to JSONObject()
                 .put("type", "object")

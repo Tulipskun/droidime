@@ -1175,6 +1175,40 @@ class ShizukuBridge(
     fun screenshot(): ByteArray =
         screenshotImage("png", MAX_SCREENSHOT_EDGE, 100)
 
+    /** Crops a screen region (in screen pixels) into a JPEG frame for visual detection. */
+    fun screenshotCrop(
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        maxEdge: Int = 900,
+        quality: Int = 70
+    ): ByteArray {
+        val source = captureScreenBitmap()
+        val l = left.coerceIn(0, source.width - 1)
+        val t = top.coerceIn(0, source.height - 1)
+        val r = right.coerceIn(l + 1, source.width)
+        val b = bottom.coerceIn(t + 1, source.height)
+        val crop = try {
+            Bitmap.createBitmap(source, l, t, r - l, b - t)
+        } finally {
+            source.recycle()
+        }
+        val longest = maxOf(crop.width, crop.height)
+        val scaled = if (longest <= maxEdge) {
+            crop
+        } else {
+            val scale = maxEdge.toFloat() / longest
+            Bitmap.createScaledBitmap(
+                crop,
+                (crop.width * scale).toInt().coerceAtLeast(1),
+                (crop.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        }
+        return encodeBitmap(crop, scaled, "jpeg", quality)
+    }
+
 
     private fun parseUiNodes(xml: String): JSONArray {
         if (!xml.contains("<hierarchy")) {
