@@ -796,14 +796,28 @@ class McpServer(
                     val grid = args.optInt("grid", 4).coerceIn(2, 6)
                     val refine = args.optBoolean("refine", true)
                     val (screenWidth, screenHeight) = executor.screenDimensions()
-                    var bounds = intArrayOf(0, 0, screenWidth, screenHeight)
+                    val region = args.optJSONArray("region")
+                    var bounds = if (region != null && region.length() >= 4) {
+                        val rx = region.optInt(0, 0).coerceIn(0, screenWidth - 1)
+                        val ry = region.optInt(1, 0).coerceIn(0, screenHeight - 1)
+                        val rw = region.optInt(2, screenWidth - rx).coerceAtLeast(1)
+                        val rh = region.optInt(3, screenHeight - ry).coerceAtLeast(1)
+                        intArrayOf(
+                            rx,
+                            ry,
+                            (rx + rw).coerceAtMost(screenWidth),
+                            (ry + rh).coerceAtMost(screenHeight)
+                        )
+                    } else {
+                        intArrayOf(0, 0, screenWidth, screenHeight)
+                    }
                     var visible = 0.0
                     var cellKey = ""
                     var cellConfidence = 0.0
                     var found = false
                     val passes = if (refine) 2 else 1
                     for (pass in 0 until passes) {
-                        val frame = if (pass == 0) {
+                        val frame = if (pass == 0 && region == null) {
                             executor.screenshotImage("jpeg", 1080, 70)
                         } else {
                             executor.screenshotCrop(

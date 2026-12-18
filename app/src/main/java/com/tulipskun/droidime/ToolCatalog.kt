@@ -125,6 +125,12 @@ object ToolCatalog {
             "target" to JSONObject().put("type", "string").put("description", "object to find, e.g. golden treasure chest or blue confirm button"),
             "grid" to integer("grid size per pass, 2-6, default 4"),
             "refine" to JSONObject().put("type", "boolean").put("description", "do a second zoomed pass inside the selected cell, default true"),
+            "region" to JSONObject()
+                .put("type", "array")
+                .put("description", "optional search region [x, y, width, height] in screen pixels, e.g. minimap [0, 60, 450, 260]")
+                .put("minItems", 4)
+                .put("maxItems", 4)
+                .put("items", JSONObject().put("type", "integer").put("minimum", 0)),
             required = listOf("target")
         )))
         put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Requires a Gemini API key saved in DroidIME settings.", schema(
