@@ -1162,6 +1162,73 @@ class ShizukuBridge(
     }
 
     /**
+     * Wait until consecutive screen captures stop changing for [minStillMs].
+     * Polls the screen on-device (no MCP round trips) and compares 32x32
+     * grayscale signatures, so the caller can wait for a battle/result screen
+     * to stabilize with one tool call instead of taking repeated screenshots.
+     */
+    fun waitStill(
+        maxWaitMs: Long = 30_000L,
+        minStillMs: Long = 1_500L,
+        pollMs: Long = 300L,
+        threshold: Double = 0.01
+    ): JSONObject {
+        val start = SystemClock.elapsedRealtime()
+        var previous = imageSignature()
+        var stillSince = start
+        var polls = 0
+        var lastDiff = 0.0
+        val deadline = start + maxWaitMs.coerceIn(500L, 300_000L)
+        val stillNeeded = minStillMs.coerceIn(120L, 60_000L)
+        val pollInterval = pollMs.coerceIn(80L, 2_000L)
+        while (SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(pollInterval)
+            val current = imageSignature()
+            polls++
+            var diffSum = 0.0
+            for (i in previous.indices) {
+                diffSum += kotlin.math.abs(previous[i] - current[i])
+            }
+            lastDiff = diffSum / (previous.size * 255.0)
+            val now = SystemClock.elapsedRealtime()
+            if (lastDiff <= threshold) {
+                if (now - stillSince >= stillNeeded) {
+                    return JSONObject()
+                        .put("status", "still")
+                        .put("still_ms", now - stillSince)
+                        .put("elapsed_ms", now - start)
+                        .put("polls", polls)
+                        .put("last_diff", lastDiff)
+                }
+            } else {
+                stillSince = now
+            }
+            previous = current
+        }
+        return JSONObject()
+            .put("status", "timeout")
+            .put("elapsed_ms", SystemClock.elapsedRealtime() - start)
+            .put("polls", polls)
+            .put("last_diff", lastDiff)
+    }
+
+    private fun imageSignature(): IntArray {
+        val source = captureScreenBitmap()
+        val scaled = Bitmap.createScaledBitmap(source, 32, 32, true)
+        if (scaled !== source) source.recycle()
+        val pixels = IntArray(32 * 32)
+        scaled.getPixels(pixels, 0, 32, 0, 0, 32, 32)
+        scaled.recycle()
+        return IntArray(pixels.size) { index ->
+            val p = pixels[index]
+            val r = (p shr 16) and 0xff
+            val g = (p shr 8) and 0xff
+            val b = p and 0xff
+            (r * 299 + g * 587 + b * 114) / 1000
+        }
+    }
+
+    /**
      * One frame for the live picture stream, as a JPEG [maxWidth] pixels wide.
      */
     fun screenshotJpeg(maxWidth: Int, quality: Int): ByteArray {

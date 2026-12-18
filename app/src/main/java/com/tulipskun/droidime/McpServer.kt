@@ -635,6 +635,20 @@ class McpServer(
                     toolJson(match.toString(), match)
                 }
 
+                "wait_still" -> {
+                    val result = executor.waitStill(
+                        maxWaitMs = args.optLong("max_wait_ms", 30_000L)
+                            .coerceIn(500L, 300_000L),
+                        minStillMs = args.optLong("min_still_ms", 1_500L)
+                            .coerceIn(120L, 60_000L),
+                        pollMs = args.optLong("poll_ms", 300L)
+                            .coerceIn(80L, 2_000L),
+                        threshold = args.optDouble("threshold", 0.01)
+                            .coerceIn(0.0, 1.0)
+                    )
+                    toolJson(result.toString(), result)
+                }
+
                 // Atomic chained execution: N taps in one round trip. This is the
                 // tool ARTEMIS treats as structurally required, because it is what
                 // defeats turn latency on deterministic UI paths.

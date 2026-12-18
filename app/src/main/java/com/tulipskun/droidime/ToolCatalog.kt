@@ -61,6 +61,12 @@ object ToolCatalog {
             "timeout_ms" to integer("maximum 30000 milliseconds, default 10000"),
             required = listOf("query")
         )))
+        put(tool("wait_still", "Wait on-device until the screen stops changing for a duration, then return once. Works for canvas games with no UI nodes (e.g. wait for a battle/result screen to settle) and replaces repeated screenshot/observe polling. Compares low-res grayscale frames internally; make one MCP call per wait instead of many.", schema(
+            "max_wait_ms" to integer("maximum wait in milliseconds, default 30000"),
+            "min_still_ms" to integer("how long the screen must stay still to count as settled, default 1500"),
+            "poll_ms" to integer("capture interval in milliseconds, default 300"),
+            "threshold" to JSONObject().put("type", "number").put("description", "mean normalized pixel difference (0-1) below which a frame is considered unchanged, default 0.01")
+        )))
         put(tool("screenshot", "Capture the current screen. Defaults to fast JPEG (max edge 1080, quality 70) to keep latency and vision tokens low. Prefer inspect_ui or ui_hierarchy for exact text, IDs and bounds when the app exposes nodes; for canvas games or apps with no accessible nodes, use screenshot (and decision) as the primary observation. Raise max_edge or use format=png only when fine visual detail is required.", schema(
             "format" to JSONObject()
                 .put("type", "string")
