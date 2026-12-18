@@ -14,7 +14,6 @@
     <string name="update_checking">Checking for updates…</string>
     <string name="update_latest">Already up to date</string>
     <string name="update_available">Update %1$d is available</string>
-    <string name="update_allow_installs">Allow DroidIME to install updates, then check again</string>
     <string name="update_downloading">Downloading update…</string>
     <string name="update_installing">Opening installer…</string>
     <string name="update_download_failed">Download failed</string>

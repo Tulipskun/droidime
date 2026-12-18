@@ -20,6 +20,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -38,6 +39,80 @@ class ShizukuBridge(
     fun screenDimensions(): Pair<Int, Int> {
         val size = screenSize()
         return size.width to size.height
+    }
+
+    /**
+     * Installs an update APK silently through the privileged Shizuku shell.
+     *
+     * The APK is streamed to `pm install -r -S <size>` over stdin, so Shizuku
+     * never needs permission to read the app's private cache directory. Returns
+     * the package manager output on success.
+     */
+    fun installApk(apk: File): String {
+        require(apk.isFile) { "Update APK is missing" }
+        val length = apk.length()
+        require(length > 0L) { "Update APK is empty" }
+        ensureReady()
+
+        synchronized(lock) {
+            val process = newShizukuProcess("pm install -r -S $length")
+            val stdout = ByteArrayOutputStream()
+            val stderr = ByteArrayOutputStream()
+            val streamsClosed = CountDownLatch(2)
+
+            val stdoutThread = Thread {
+                try {
+                    process.inputStream.use { it.copyTo(stdout) }
+                } finally {
+                    streamsClosed.countDown()
+                }
+            }
+            val stderrThread = Thread {
+                try {
+                    process.errorStream.use { it.copyTo(stderr) }
+                } finally {
+                    streamsClosed.countDown()
+                }
+            }
+            stdoutThread.start()
+            stderrThread.start()
+
+            try {
+                apk.inputStream().use { input ->
+                    process.outputStream.use { output -> input.copyTo(output) }
+                }
+                if (!streamsClosed.await(INSTALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    process.destroy()
+                    throw IllegalStateException("Shizuku update install timed out")
+                }
+                val exitCode = process.waitFor()
+                val out = stdout.toByteArray().toString(StandardCharsets.UTF_8).trim()
+                val err = stderr.toByteArray().toString(StandardCharsets.UTF_8).trim()
+                if (exitCode != 0 || out.contains("Failure", ignoreCase = true)) {
+                    val detail = listOf(err, out).filter { it.isNotBlank() }.joinToString(" ")
+                    throw IllegalStateException(
+                        "Shizuku update install failed: " +
+                            detail.ifBlank { "exit code $exitCode" }.take(300)
+                    )
+                }
+                return out.ifBlank { "Success" }
+            } finally {
+                try {
+                    process.destroy()
+                } catch (_: Throwable) {
+                }
+                try {
+                    stdoutThread.join(COMMAND_STREAM_JOIN_MILLIS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                try {
+                    stderrThread.join(COMMAND_STREAM_JOIN_MILLIS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
     }
 
     fun checkConnection(): String {
@@ -1141,6 +1216,7 @@ class ShizukuBridge(
         private const val SWIPE_STEPS = 12
         private const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT = 1
         private const val COMMAND_TIMEOUT_SECONDS = 15L
+        private const val INSTALL_TIMEOUT_SECONDS = 120L
         private const val COMMAND_STREAM_JOIN_MILLIS = 1000L
     }
 }

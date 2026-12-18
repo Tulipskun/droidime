@@ -1625,14 +1625,6 @@ class MainActivity : Activity() {
     }
 
     private fun installUpdate(downloadUrl: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-            updateButton.isEnabled = true
-            status.text = getString(R.string.update_allow_installs)
-            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                data = Uri.parse("package:$packageName")
-            })
-            return
-        }
         if (downloading) return
         downloading = true
         downloadProgress.visibility = View.VISIBLE
@@ -1644,10 +1636,10 @@ class MainActivity : Activity() {
         // optimisation, a wedged download service), so the app downloads the APK itself: real
         // timeouts, real progress, and a few automatic retries.
         executor.execute {
-            val dir = java.io.File(cacheDir, UpdateFileProvider.DIR).apply { mkdirs() }
+            val dir = java.io.File(cacheDir, UPDATE_DIR).apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
-            val target = java.io.File(dir, UpdateFileProvider.FILE)
-            val part = java.io.File(dir, UpdateFileProvider.FILE + ".part")
+            val target = java.io.File(dir, UPDATE_FILE)
+            val part = java.io.File(dir, UPDATE_FILE + ".part")
             var failure = "unknown error"
             var done = false
             for (attempt in 1..MAX_ATTEMPTS) {
@@ -1687,8 +1679,20 @@ class MainActivity : Activity() {
             ui {
                 downloading = false
                 downloadProgress.visibility = View.GONE
-                updateButton.isEnabled = true
-                openInstaller()
+                status.text = "Installing update via Shizuku…"
+            }
+            try {
+                ShizukuBridge(applicationContext, remotePrefs).installApk(target)
+                ui {
+                    updateButton.isEnabled = true
+                    status.text = "Update installed"
+                }
+            } catch (error: Throwable) {
+                ui {
+                    updateButton.isEnabled = true
+                    status.text = "Shizuku update failed: " +
+                        (error.message ?: error.javaClass.simpleName)
+                }
             }
         }
     }
@@ -1758,20 +1762,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openInstaller() {
-        val uri = Uri.parse("content://$packageName.updates/${UpdateFileProvider.FILE}")
-        try {
-            status.text = "Download complete. Opening installer…"
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(installIntent)
-        } catch (error: Exception) {
-            status.text = "Could not open installer: ${error.message ?: "unknown error"}"
-        }
-    }
-
     private fun formatBytes(bytes: Long): String {
         if (bytes < 1024L) return "$bytes B"
         if (bytes < 1024L * 1024L) return String.format("%.1f KB", bytes / 1024.0)
@@ -1779,6 +1769,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val UPDATE_DIR = "updates"
+        private const val UPDATE_FILE = "DroidIME-update.apk"
         private const val MAX_ATTEMPTS = 3
         private const val SHIZUKU_PERMISSION_REQUEST = 2001
 
