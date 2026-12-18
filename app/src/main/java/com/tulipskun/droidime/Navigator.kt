@@ -127,7 +127,14 @@ object Navigator {
                 distance <= previousDistance - 2
             if (madeProgress) {
                 noProgressCount = 0
-                moveDirection(bridge, dx, dy, joystickX, joystickY, joystickRadius, holdMs)
+                val heading = playerHeading(bridge, apiKey, minimapRegion)
+                val (hx, hy) = headingVector(heading)
+                // Map-vector -> camera-relative joystick vector.
+                val forward = dx * hx + dy * hy
+                val right = dx * (-hy) + dy * hx
+                val moveX = right.toInt()
+                val moveY = (-forward).toInt()
+                moveDirection(bridge, moveX, moveY, joystickX, joystickY, joystickRadius, holdMs)
                 trace.put(
                     JSONObject()
                         .put("step", steps)
@@ -136,6 +143,9 @@ object Navigator {
                         .put("distance", distance)
                         .put("dx", dx)
                         .put("dy", dy)
+                        .put("heading", heading)
+                        .put("move_x", moveX)
+                        .put("move_y", moveY)
                 )
                 previousDistance = distance
             } else {
@@ -221,6 +231,82 @@ object Navigator {
             .put(JSONObject().put("x", endX).put("y", endY).put("delay_ms", 60))
         bridge.gesture(points, holdMs)
     }
+
+    private fun playerHeading(
+        bridge: ShizukuBridge,
+        apiKey: String,
+        region: IntArray
+    ): String {
+        return try {
+            val frame = bridge.screenshotCrop(
+                region[0],
+                region[1],
+                region[0] + region[2],
+                region[1] + region[3],
+                400,
+                70
+            )
+            val response = DecisionApi.post(
+                apiKey,
+                JSONObject()
+                    .put("model", DecisionApi.MODEL)
+                    .put(
+                        "input",
+                        JSONArray()
+                            .put(JSONObject().put("type", "text").put("text", "Circular minimap of an Android game."))
+                            .put(
+                                JSONObject()
+                                    .put("type", "image")
+                                    .put("data", Base64.encodeToString(frame, Base64.NO_WRAP))
+                                    .put("mime_type", "image/jpeg")
+                                    .put("resolution", "low")
+                            )
+                    )
+                    .put(
+                        "questions",
+                        JSONObject().put(
+                            "facing",
+                            JSONObject()
+                                .put("type", "choice")
+                                .put(
+                                    "instructions",
+                                    "Which direction is the blue triangular player arrow pointing on the minimap?"
+                                )
+                                .put(
+                                    "criteria",
+                                    JSONObject()
+                                        .put("up", "pointing up")
+                                        .put("down", "pointing down")
+                                        .put("left", "pointing left")
+                                        .put("right", "pointing right")
+                                        .put("up_left", "pointing up-left")
+                                        .put("up_right", "pointing up-right")
+                                        .put("down_left", "pointing down-left")
+                                        .put("down_right", "pointing down-right")
+                                )
+                        )
+                    )
+            )
+            response.getJSONObject("answers")
+                .getJSONObject("facing")
+                .optString("choice", "up")
+        } catch (error: Throwable) {
+            Log.w("DroidIME-Navigator", "heading decision failed", error)
+            "up"
+        }
+    }
+
+    private fun headingVector(heading: String): Pair<Double, Double> =
+        when (heading) {
+            "right" -> 1.0 to 0.0
+            "down" -> 0.0 to 1.0
+            "left" -> -1.0 to 0.0
+            "up_right" -> 0.7071 to -0.7071
+            "up_left" -> -0.7071 to -0.7071
+            "down_right" -> 0.7071 to 0.7071
+            "down_left" -> -0.7071 to 0.7071
+            else -> 0.0 to -1.0
+        }
 
     private fun chooseAvoidance(bridge: ShizukuBridge, apiKey: String): JSONObject {
         return try {
