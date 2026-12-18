@@ -16,6 +16,18 @@ Installed from Google Play (`COGNOSPHERE PTE. LTD.`). The first launch may take 
 5. Use `launch_app(app="Honkai: Star Rail")` to bring the game to foreground.
 6. For multi-step UI paths consider `click_sequence` only when coordinates are already verified; otherwise one tap + observe.
 
+## HUD top-right menu bar (2400x1080 measured)
+Count FROM THE RIGHT (user's convention). Verified on-device 2026-12-18:
+- 1st from right: Character (head icon)
+- 2nd: Party (people icon)
+- 3rd: Backpack (bag icon)
+- **4th: Interastral Peace Guide / Survival Index icon (with `+` badge and often a red `!`) — used often. Tap at approx (1887, 85) px = fractions (0.786, 0.079). Opens Build Target / Ornament Extraction / Calyx / Stagnant Shadow.**
+- 5th: Warp (X-shaped icon) — spending-related, do not tap Warp buttons without explicit confirmation.
+- 6th: emblem/shield icon
+- 7th: hand/quest icon (often red `!`)
+- 8th (leftmost of the row): store/bag-with-clock icon
+To re-verify: crop the top-right HUD strip (x 55%-100%, y 0%-22%) and count icons right-to-left before tapping.
+
 ## Known first-run flow (update as screens are observed)
 - App launch -> HoYoverse/Cognosphere splash -> possible resource download/update screen (wait, check percentage) -> login/account or notice dialogs -> main menu / lobby.
 - Once the main HUD is visible, identify the user's requested task (menu navigation, daily claims, battle, etc.) and confirm with the user before spending stamina/currency or making irreversible choices.
