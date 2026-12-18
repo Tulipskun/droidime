@@ -18,22 +18,16 @@ object CloudflareProvisioner {
 
     data class Result(val tunnelId: String, val tunnelToken: String, val hostname: String)
 
-    /**
-     * Where the tunnel must reach this phone's MCP server.
-     *
-     * Written as an address, not as `localhost`: cloudflared reports "lookup
-     * localhost: no such host" on Android (its resolver does not read /etc/hosts
-     * the way a desktop's does), so a tunnel provisioned with `localhost` comes
-     * up healthy and answers 502 to everyone. That read as a device that was
-     * switched off while it was serving on port 8787 the whole time.
-     */
-    internal const val ORIGIN_SERVICE = "http://127.0.0.1:8787"
-
     fun provision(context: Context, apiToken: String, deviceName: String): Result {
         require(apiToken.isNotBlank()) { "Cloudflare API token is required" }
         require(DeviceEndpoint.isValid(deviceName)) { "Invalid device name" }
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("droid_mcp", Context.MODE_PRIVATE)
+        // Written as an address, not `localhost`: cloudflared on Android does not
+        // read /etc/hosts and would come up healthy while answering 502 to everyone.
+        val originService = CloudflareTunnelConfig.localOrigin(
+            CloudflareTunnelConfig.localPort(appContext)
+        )
         val tunnelName = "droidime-$deviceName"
         val hostname = "$deviceName.$ORIGIN_SUFFIX"
 
@@ -93,7 +87,7 @@ object CloudflareProvisioner {
                     "ingress",
                     JSONArray()
                         .put(JSONObject().put("hostname", hostname)
-                            .put("service", ORIGIN_SERVICE)
+                            .put("service", originService)
                             .put("originRequest", JSONObject()))
                         .put(JSONObject().put("service", "http_status:404"))
                 )

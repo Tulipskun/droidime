@@ -268,6 +268,46 @@ class MainActivity : Activity() {
         remoteCard.addView(remoteMcpStatus)
         remoteMcpToggle = actionButton("Start MCP Server") { toggleMcpServer() }
         remoteCard.addView(remoteMcpToggle)
+        val portField = EditText(this).apply {
+            hint = "MCP port"
+            textSize = 15f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(CloudflareTunnelConfig.localPort(this@MainActivity).toString())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(inputColor, dp(10))
+        }
+        remoteCard.addView(TextView(this).apply {
+            text = "Local MCP port (default ${CloudflareTunnelConfig.LOCAL_PORT})"
+            textSize = 13f
+            setTextColor(mutedColor)
+            setPadding(0, dp(10), 0, dp(5))
+        })
+        remoteCard.addView(portField, LinearLayout.LayoutParams(-1, -2))
+        remoteCard.addView(TextView(this).apply {
+            text = "The public tunnel forwards to this port. After changing it, run Provision Named Tunnel again so the tunnel uses the new port."
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(0, dp(5), 0, dp(4))
+        })
+        remoteCard.addView(actionButton("Save MCP port") {
+            val port = portField.text.toString().toIntOrNull()
+            if (port == null || port !in 1024..65535) {
+                Toast.makeText(this, "Use a port between 1024 and 65535", Toast.LENGTH_SHORT).show()
+            } else {
+                val previous = CloudflareTunnelConfig.localPort(this)
+                if (previous != port) {
+                    stopService(Intent(this, CloudflareTunnelService::class.java))
+                    stopService(Intent(this, McpService::class.java))
+                }
+                remotePrefs.edit().putInt(CloudflareTunnelConfig.PORT_KEY, port).apply()
+                portField.setText(port.toString())
+                refreshRemoteStatus()
+                if (previous != port) {
+                    Toast.makeText(this, "MCP port changed to $port", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
         remoteCard.addView(sectionTitle("Device access"))
         remoteCard.addView(actionButton("Connect / authorize Shizuku") { requestShizuku() })
         remoteCard.addView(prefSwitch("Show pointer where the agent taps", "pointer_overlay", true))
@@ -1199,7 +1239,8 @@ class MainActivity : Activity() {
         if (!::remoteMcpStatus.isInitialized) return
         val prefs = remotePrefs
         val mcpRunning = McpService.isRunning
-        remoteMcpStatus.text = "MCP Server: " + if (mcpRunning) "Running · 0.0.0.0:8787" else "Stopped"
+        val mcpPort = CloudflareTunnelConfig.localPort(this)
+        remoteMcpStatus.text = "MCP Server: " + if (mcpRunning) "Running · 0.0.0.0:$mcpPort" else "Stopped"
         val tunnelRunning = CloudflareTunnelService.isRunning
         val savedStatus = prefs.getString("tunnel_status", null)
         val savedError = prefs.getString("tunnel_error", null)

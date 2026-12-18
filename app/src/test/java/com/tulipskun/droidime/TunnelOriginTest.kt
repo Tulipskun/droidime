@@ -13,6 +13,9 @@ class TunnelOriginTest {
      */
     @Test
     fun the_origin_is_an_address_and_not_a_name() {
-        assertEquals("http://127.0.0.1:8787", CloudflareProvisioner.ORIGIN_SERVICE)
+        assertEquals(
+            "http://127.0.0.1:47837",
+            CloudflareTunnelConfig.localOrigin(CloudflareTunnelConfig.LOCAL_PORT)
+        )
     }
 }

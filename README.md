@@ -26,7 +26,7 @@ DroidIME includes the Android control MCP server and provisions its own Cloudfla
 2. Set a unique device name in **Remote control · MCP**.
 3. Create a Cloudflare API Token with Account permissions **Cloudflare Tunnel Edit/Write**, **Workers KV Storage Edit/Write**, and **Access: Apps and Policies Edit/Write**, plus Zone permission **DNS Edit/Write** for aixodia.dpdns.org.
 4. Save the token as CF_TOKEN in DroidIME, then tap **Provision Named Tunnel** or **Start Named Tunnel**.
-5. DroidIME creates or reuses the device's Named Tunnel, configures ingress to http://localhost:8787, creates/updates its DNS CNAME, applies the gateway service-token-only Access policy, and registers the device hostname in the gateway KV namespace.
+5. DroidIME creates or reuses the device's Named Tunnel, configures ingress to the configured local MCP port (default 47837), creates/updates its DNS CNAME, applies the gateway service-token-only Access policy, and registers the device hostname in the gateway KV namespace.
 6. The public endpoint is https://mcp.aixodia.dpdns.org/<device-name>. MCP tools include tap, long press, swipe, gesture, multi-touch, key events, text input and screenshots. Action tools return a screenshot after execution.
 
 CF_TOKEN and the generated Tunnel Token are encrypted separately using Android Keystore. The API token is sent only to Cloudflare's API and is not embedded in the APK or sent to AIxodia Engine. Re-running provisioning reuses the existing tunnel for the same device name; changing the device name creates a separate tunnel and leaves the previous tunnel untouched.

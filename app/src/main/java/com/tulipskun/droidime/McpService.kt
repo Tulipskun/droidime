@@ -38,7 +38,7 @@ class McpService : Service() {
             pointerOverlay.attach()
 
             server = McpServer(
-                CloudflareTunnelConfig.LOCAL_PORT,
+                CloudflareTunnelConfig.localPort(this),
                 ShizukuBridge(this, preferences, pointerOverlay),
                 DeviceEndpoint.path(deviceName)
             )
