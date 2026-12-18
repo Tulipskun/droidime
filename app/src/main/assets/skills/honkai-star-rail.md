@@ -20,6 +20,39 @@ Installed from Google Play (`COGNOSPHERE PTE. LTD.`). The first launch may take 
 - App launch -> HoYoverse/Cognosphere splash -> possible resource download/update screen (wait, check percentage) -> login/account or notice dialogs -> main menu / lobby.
 - Once the main HUD is visible, identify the user's requested task (menu navigation, daily claims, battle, etc.) and confirm with the user before spending stamina/currency or making irreversible choices.
 
+## Map and treasure workflow (Penacony snapshot)
+- Open the map from the minimap icon at top-left of the HUD. The map opens on Penacony (`ภาพรวม Penacony`).
+- Tap an area in the right-hand area list, then tap the chest counter at the top-left of the map to expand its breakdown:
+  - `สมบัติ` = Basic Treasures
+  - `Warp Trotter` = Warp Trotter
+  - `เจ้าหน้าที่...` = Lordly Trashcans
+  The map total is Basic + Warp Trotter + Lordly Trashcan.
+- Teleport: tap a blue Space Anchor marker on the floor plan, then tap `เทเลพอร์ต` at the bottom-right.
+- Snapshot found on this device (2026-12-18):
+  - `SoulGlad™ Scorchsand Audition Venue` (สถานที่อื้อฉาว... SoulGlad™): 24/32 -> missing Basic 5 (24/29), Warp Trotter 1 (0/1), Lordly Trashcans 2 (0/2). Other collectibles: 4 Dream Tickers, 20 Origami Birds.
+  - `Penacony Grand Theater` (โรงละคร Penacony): 28/31 -> missing Basic 3 (25/28); Warp Trotter 1/1 and Lordly Trashcans 2/2 complete. Also 3 Dream Tickers, 3 Formidable Foes, 20 Origami Birds.
+  - All other Penacony areas were complete: 27/27, 27/27, 19/19, 18/18, 17/17, 14/14.
+
+### Puzzle / NPC solutions (from Honkai Star Rail Wiki)
+- Grand Theater `Trashcan of Order`: choose `"Oh! Embrace Order!"` then `"No Sundays!"` -> Stellar Jade 20 + Clock Credits 120. Wrong answers trigger a battle.
+- SoulGlad `Trashcan Bandit Uno and Dos` (Dreamplay Fantasia: Acting Challenge, map marker ~[1079,463]): requires finishing mission `Scorchsand Vacation` and accepting Mr. Soda #2's hidden Audition Shuttle challenge. Dialogue: `"Yeah, curse The Family!"` then pay 1,000 Credits -> Stellar Jade 40 + Clock Credits 240.
+- SoulGlad hidden treasures: talk to Mr. Soda #1-#6 after `Scorchsand Vacation` for `Treasure Clues Provided by Someone Mysterious`; go to Audition Shuttle at Audition Plaza and choose the third option for hidden challenges. Locations: Mr. Soda #1 Acting Challenge, #2 Action Challenge, #3 Gunfire Trial, #4 Time Trial, #5 Arena I, #6 Arena II.
+- Warp Trotter: if startled and it escapes, leave the map and return to respawn it.
+- Dream Ticker: repair mini-game (Emoscape) at markers on the wiki map; Grand Theater has Lonely/Awake/Starchaser Tickers; SoulGlad has Superstar/Sly/Hanu Tickers (+ Big Ticker that does not count).
+- `Wealth Keeper's Dream` (Penacony Treasure Gadget, from Clockie Statue Lv.20) is reusable and reveals 1 Basic Treasure location on the map per use.
+
+### Map marker data source (offline-friendly)
+Fandom map pages in namespace 2900 contain JSON markers with `position` and `popup` (coordinates on the map image):
+- `Map:SoulGlad™ Scorchsand Audition Venue Floor 1`
+- `Map:Dreamplay Fantasia: Acting Challenge`
+- `Map:Dreamplay Fantasia: Action Challenge`
+- `Map:Gunfire Time: Gunfire Trial Floor 1` / `Floor 2` / `Basement 1` / `Basement 2`
+- `Map:Gunfire Time: Time Trial`
+- `Map:Superstar Showdown: Arena I` / `Arena II`
+- `Map:Penacony Grand Theater`
+Fetch via `https://honkai-star-rail.fandom.com/api.php?action=query&titles=<map page>&prop=revisions&rvprop=content&rvslots=*&format=json`; strip trailing commas before parsing JSON. Categories include `basic_treasures`, `bountiful_treasures`, `precious_treasures`, `puzzles`, `lordly_trashcans`, `warp_trotters`, `scorchsand_treasure_keepers`, `entrances`.
+- Useful wiki pages: `Dream Ticker`, `Lordly Trashcan`, `Treasure Clues Provided by Someone Mysterious`, `Wealth Keeper's Dream`, `Dream Jigsaw`.
+
 ## Speed and token tips
 - Use `screenshot` / `observe` default fast JPEG (1080px) for visual checks; use `decision` with `resolution="low"` when the question only needs layout/state recognition.
 - Avoid requesting PNG or max resolution unless small text must be read.
