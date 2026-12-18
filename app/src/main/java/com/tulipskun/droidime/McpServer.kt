@@ -792,140 +792,62 @@ class McpServer(
                         ?: throw IllegalStateException(
                             "Gemini API key is not saved in DroidIME settings"
                         )
-                    val target = args.getString("target")
-                    val grid = args.optInt("grid", 4).coerceIn(2, 6)
-                    val refine = args.optBoolean("refine", true)
-                    val (screenWidth, screenHeight) = executor.screenDimensions()
-                    val region = args.optJSONArray("region")
-                    var bounds = if (region != null && region.length() >= 4) {
-                        val rx = region.optInt(0, 0).coerceIn(0, screenWidth - 1)
-                        val ry = region.optInt(1, 0).coerceIn(0, screenHeight - 1)
-                        val rw = region.optInt(2, screenWidth - rx).coerceAtLeast(1)
-                        val rh = region.optInt(3, screenHeight - ry).coerceAtLeast(1)
+                    val regionArray = args.optJSONArray("region")
+                    val region = if (regionArray != null && regionArray.length() >= 4) {
                         intArrayOf(
-                            rx,
-                            ry,
-                            (rx + rw).coerceAtMost(screenWidth),
-                            (ry + rh).coerceAtMost(screenHeight)
+                            regionArray.optInt(0, 0),
+                            regionArray.optInt(1, 0),
+                            regionArray.optInt(2, 0),
+                            regionArray.optInt(3, 0)
                         )
                     } else {
-                        intArrayOf(0, 0, screenWidth, screenHeight)
+                        null
                     }
-                    var visible = 0.0
-                    var cellKey = ""
-                    var cellConfidence = 0.0
-                    var found = false
-                    val passes = if (refine) 2 else 1
-                    for (pass in 0 until passes) {
-                        val frame = if (pass == 0 && region == null) {
-                            executor.screenshotImage("jpeg", 1080, 70)
-                        } else {
-                            executor.screenshotCrop(
-                                bounds[0], bounds[1], bounds[2], bounds[3], 900, 70
-                            )
-                        }
-                        val width = bounds[2] - bounds[0]
-                        val height = bounds[3] - bounds[1]
-                        val criteria = JSONObject()
-                        for (row in 1..grid) {
-                            for (col in 1..grid) {
-                                val x1 = bounds[0] + width * (col - 1) / grid
-                                val x2 = bounds[0] + width * col / grid
-                                val y1 = bounds[1] + height * (row - 1) / grid
-                                val y2 = bounds[1] + height * row / grid
-                                criteria.put(
-                                    "r${row}c$col",
-                                    "row $row from top, column $col from left (x $x1..$x2, y $y1..$y2)"
-                                )
-                            }
-                        }
-                        val questions = JSONObject()
-                            .put(
-                                "visible",
-                                JSONObject()
-                                    .put("type", "noul")
-                                    .put(
-                                        "instructions",
-                                        "Is this target visible in the image: $target? " +
-                                            "Answer yes only when you can actually see it."
-                                    )
-                            )
-                            .put(
-                                "cell",
-                                JSONObject()
-                                    .put("type", "choice")
-                                    .put(
-                                        "instructions",
-                                        "The image is divided into a $grid x $grid grid. Rows are " +
-                                            "numbered top to bottom 1..$grid and columns left to right 1..$grid. " +
-                                            "Which single cell best contains the target: $target? Choose the cell " +
-                                            "that contains the target's center."
-                                    )
-                                    .put("criteria", criteria)
-                            )
-                        val response = DecisionApi.post(
-                            apiKey,
-                            JSONObject()
-                                .put("model", DecisionApi.MODEL)
-                                .put(
-                                    "input",
-                                    JSONArray()
-                                        .put(
-                                            JSONObject()
-                                                .put("type", "text")
-                                                .put(
-                                                    "text",
-                                                    "Android screen region ${bounds[0]},${bounds[1]} " +
-                                                        "to ${bounds[2]},${bounds[3]}."
-                                                )
-                                        )
-                                        .put(
-                                            JSONObject()
-                                                .put("type", "image")
-                                                .put("data", Base64.encodeToString(frame, Base64.NO_WRAP))
-                                                .put("mime_type", "image/jpeg")
-                                                .put("resolution", "low")
-                                        )
-                                )
-                                .put("questions", questions)
+                    val result = VisionLocator.locate(
+                        bridge = executor,
+                        apiKey = apiKey,
+                        target = args.getString("target"),
+                        region = region,
+                        gridInput = args.optInt("grid", 4),
+                        refine = args.optBoolean("refine", true)
+                    )
+                    toolJson(result.toString(), result)
+                }
+
+                "navigate" -> {
+                    val context = executor.appContext()
+                    val apiKey = GeminiKeyStore.read(context)
+                        ?: throw IllegalStateException(
+                            "Gemini API key is not saved in DroidIME settings"
                         )
-                        val answers = response.getJSONObject("answers")
-                        visible = answers.getJSONObject("visible").optDouble("noul", 0.0)
-                        val cell = answers.getJSONObject("cell")
-                        cellKey = cell.optString("choice", "")
-                        cellConfidence = cell.optDouble("confidence", 0.0)
-                        val match = Regex("r(\\d+)c(\\d+)").matchEntire(cellKey)
-                        if (match != null) {
-                            val row = match.groupValues[1].toInt() - 1
-                            val col = match.groupValues[2].toInt() - 1
-                            val x1 = bounds[0] + width * col / grid
-                            val x2 = bounds[0] + width * (col + 1) / grid
-                            val y1 = bounds[1] + height * row / grid
-                            val y2 = bounds[1] + height * (row + 1) / grid
-                            bounds = intArrayOf(x1, y1, x2, y2)
-                        }
-                        if (pass == passes - 1) {
-                            val lastVisible = visible
-                            val lastCellConfidence = cellConfidence
-                            found = lastVisible >= 0.5 ||
-                                (lastVisible >= 0.15 && lastCellConfidence >= 0.45)
-                        }
+                    val regionArray = args.optJSONArray("region")
+                    val region = if (regionArray != null && regionArray.length() >= 4) {
+                        intArrayOf(
+                            regionArray.optInt(0, 0),
+                            regionArray.optInt(1, 0),
+                            regionArray.optInt(2, 0),
+                            regionArray.optInt(3, 0)
+                        )
+                    } else {
+                        null
                     }
-                    val centerX = (bounds[0] + bounds[2]) / 2
-                    val centerY = (bounds[1] + bounds[3]) / 2
-                    val result = JSONObject()
-                        .put("target", target)
-                        .put("found", found)
-                        .put("visible", visible)
-                        .put("x", centerX)
-                        .put("y", centerY)
-                        .put(
-                            "bounds",
-                            JSONArray(listOf(bounds[0], bounds[1], bounds[2], bounds[3]))
-                        )
-                        .put("cell", cellKey)
-                        .put("confidence", cellConfidence)
-                        .put("grid", grid)
+                    val result = Navigator.navigate(
+                        bridge = executor,
+                        apiKey = apiKey,
+                        playerTarget = args.optString(
+                            "player_target",
+                            "blue player position cursor arrow"
+                        ),
+                        markerTarget = args.optString(
+                            "marker_target",
+                            "gold treasure chest marker"
+                        ),
+                        region = region,
+                        maxSteps = args.optInt("max_steps", 25).coerceIn(1, 100),
+                        timeoutMs = args.optLong("timeout_ms", 90_000L).coerceIn(2_000L, 300_000L),
+                        stopDistance = args.optInt("stop_distance", 36).coerceIn(8, 160),
+                        holdMs = args.optLong("hold_ms", 1000L).coerceIn(150L, 3_000L)
+                    )
                     toolJson(result.toString(), result)
                 }
 

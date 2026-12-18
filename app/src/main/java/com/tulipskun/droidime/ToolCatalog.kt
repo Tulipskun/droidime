@@ -133,6 +133,20 @@ object ToolCatalog {
                 .put("items", JSONObject().put("type", "integer").put("minimum", 0)),
             required = listOf("target")
         )))
+        put(tool("navigate", "Walk toward a tracked minimap marker using closed-loop vision localization with stuck recovery: locates the player arrow and marker on the minimap, pushes the joystick toward the marker, verifies progress, asks Decision 2 for a sidestep or camera turn when blocked, and repeats until near the marker or timeout. Returns final distance and a trace. Requires a saved Gemini API key.", schema(
+            "marker_target" to JSONObject().put("type", "string").put("description", "marker description on minimap, default golden treasure chest marker"),
+            "player_target" to JSONObject().put("type", "string").put("description", "player arrow description on minimap, default blue player position cursor arrow"),
+            "region" to JSONObject()
+                .put("type", "array")
+                .put("description", "minimap search region [x, y, width, height] in screen pixels; default is relative top-left minimap area")
+                .put("minItems", 4)
+                .put("maxItems", 4)
+                .put("items", JSONObject().put("type", "integer").put("minimum", 0)),
+            "max_steps" to integer("maximum navigation steps, default 25"),
+            "timeout_ms" to integer("maximum runtime in milliseconds, default 90000"),
+            "stop_distance" to integer("stop when marker is this many minimap pixels from player, default 36"),
+            "hold_ms" to integer("joystick hold per step in milliseconds, default 1000")
+        )))
         put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Requires a Gemini API key saved in DroidIME settings.", schema(
             "questions" to JSONObject()
                 .put("type", "object")
