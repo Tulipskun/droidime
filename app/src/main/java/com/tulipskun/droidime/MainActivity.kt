@@ -61,6 +61,10 @@ class MainActivity : Activity() {
     private lateinit var webhookStatus: TextView
     private lateinit var sendWebhookButton: TextView
     private lateinit var copyCurlButton: TextView
+    private lateinit var gameStatus: TextView
+    private lateinit var gameStartButton: TextView
+    private lateinit var geminiKeyStatus: TextView
+    private var gameAgent: GameAgent? = null
     private val remotePrefs by lazy { getSharedPreferences("droid_mcp", MODE_PRIVATE) }
     private val remoteStatusHandler = Handler(Looper.getMainLooper())
     private val remoteStatusPoll = object : Runnable {
@@ -148,6 +152,106 @@ class MainActivity : Activity() {
             val manager = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             manager.showInputMethodPicker()
         })
+
+        val gameCard = card()
+        gameCard.addView(sectionTitle("Game agent · Gemini Decision 2"))
+        gameCard.addView(TextView(this).apply {
+            text = "Plays the current game on this device without exposing the MCP endpoint to a " +
+                "model. Each step takes a local screenshot, asks Gemini Decision 2 which way to " +
+                "move, and sends the answer to Shizuku as joystick and button input. The Gemini " +
+                "key is stored encrypted with Android Keystore."
+            textSize = 13f
+            setTextColor(mutedColor)
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val geminiKeyField = EditText(this).apply {
+            hint = "Paste Gemini API key"
+            textSize = 15f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(inputColor, dp(10))
+        }
+        gameCard.addView(geminiKeyField, LinearLayout.LayoutParams(-1, -2))
+        geminiKeyStatus = TextView(this).apply {
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(0, dp(5), 0, 0)
+        }
+        gameCard.addView(geminiKeyStatus)
+        gameCard.addView(actionButton("Save Gemini API key") {
+            val value = geminiKeyField.text.toString().trim()
+            if (value.isBlank()) {
+                Toast.makeText(this, "Gemini API key is required", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    GeminiKeyStore.save(this, value)
+                    geminiKeyField.text.clear()
+                    refreshRemoteStatus()
+                } catch (error: Throwable) {
+                    Toast.makeText(this, error.message ?: "Unable to save Gemini API key", Toast.LENGTH_LONG).show()
+                }
+            }
+        })
+        gameCard.addView(actionButton("Clear saved Gemini API key") {
+            GeminiKeyStore.clear(this)
+            refreshRemoteStatus()
+        })
+
+        val maxStepsField = EditText(this).apply {
+            hint = "max steps"
+            textSize = 15f
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(remotePrefs.getInt("game_agent_max_steps", 300).toString())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(inputColor, dp(10))
+        }
+        gameCard.addView(TextView(this).apply {
+            text = "Maximum steps"
+            textSize = 13f
+            setTextColor(mutedColor)
+            setPadding(0, dp(10), 0, dp(5))
+        })
+        gameCard.addView(maxStepsField, LinearLayout.LayoutParams(-1, -2))
+        gameStatus = TextView(this).apply {
+            textSize = 13f
+            setTextColor(bodyColor)
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        gameCard.addView(gameStatus)
+        gameStartButton = actionButton("Start game agent") {
+            if (gameAgent?.isRunning() == true) {
+                gameAgent?.stop()
+                refreshRemoteStatus()
+                return@actionButton
+            }
+            if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                requestShizuku()
+                return@actionButton
+            }
+            val key = try { GeminiKeyStore.read(this) } catch (_: Throwable) { null }
+            if (key.isNullOrBlank()) {
+                gameStatus.text = "Save a Gemini API key first"
+                return@actionButton
+            }
+            val maxSteps = maxStepsField.text.toString().toIntOrNull()?.coerceIn(1, 10_000) ?: 300
+            remotePrefs.edit().putInt("game_agent_max_steps", maxSteps).apply()
+            val agent = GameAgent(
+                applicationContext,
+                ShizukuBridge(applicationContext, remotePrefs),
+                key
+            )
+            gameAgent?.stop()
+            gameAgent = agent
+            agent.start(maxSteps)
+            refreshRemoteStatus()
+        }
+        gameCard.addView(gameStartButton)
+        mcpContent.addView(gameCard, sectionParams())
 
         val remoteCard = card()
         remoteCard.addView(sectionTitle("Remote control · MCP"))
@@ -1113,6 +1217,18 @@ class MainActivity : Activity() {
         }
         remoteMcpToggle.text = if (mcpRunning) "Stop MCP Server" else "Start MCP Server"
         remoteTunnelToggle.text = if (tunnelRunning || CloudflareTunnelService.isStarting) "Stop Named Tunnel" else "Start Named Tunnel"
+        if (::geminiKeyStatus.isInitialized) {
+            val geminiKeySaved = try { !GeminiKeyStore.read(this).isNullOrBlank() } catch (_: Throwable) { false }
+            geminiKeyStatus.text =
+                if (geminiKeySaved) "Gemini API key saved encrypted on this device"
+                else "No Gemini API key saved"
+        }
+        if (::gameStatus.isInitialized && ::gameStartButton.isInitialized) {
+            val agent = gameAgent
+            val gameRunning = agent?.isRunning() == true
+            gameStatus.text = "Game agent: " + (agent?.status() ?: "Stopped")
+            gameStartButton.text = if (gameRunning) "Stop game agent" else "Start game agent"
+        }
         if (::webhookField.isInitialized) updateWebhookButtons()
     }
 
@@ -1676,6 +1792,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         destroyed = true
+        gameAgent?.stop()
+        gameAgent = null
         remoteStatusHandler.removeCallbacksAndMessages(null)
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         executor.shutdownNow()
