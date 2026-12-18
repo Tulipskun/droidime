@@ -1,7 +1,10 @@
 package com.tulipskun.droidime
 
+import android.app.KeyguardManager
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -12,6 +15,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.WindowManager
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
@@ -36,6 +40,77 @@ class ShizukuBridge(
     fun preferences(): SharedPreferences = preferences
 
     fun appContext(): Context = context.applicationContext
+
+    fun deviceState(): JSONObject {
+        val size = screenSize()
+        val rotation = try {
+            @Suppress("DEPRECATION")
+            val value = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                context.display?.rotation ?: Surface.ROTATION_0
+            } else {
+                (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                    ?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+            }
+            when (value) {
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+        } catch (_: Throwable) {
+            0
+        }
+        val locked = try {
+            (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)
+                ?.isKeyguardLocked == true
+        } catch (_: Throwable) {
+            false
+        }
+        val foreground = try {
+            val output = runCommand(
+                "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -2"
+            ).stdout.toString(StandardCharsets.UTF_8)
+            Regex("([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/")
+                .find(output)?.groupValues?.get(1).orEmpty()
+        } catch (_: Throwable) {
+            ""
+        }
+        return JSONObject()
+            .put("width", size.width)
+            .put("height", size.height)
+            .put("rotation", rotation)
+            .put("locked", locked)
+            .put("foreground", foreground)
+    }
+
+    fun launchApp(query: String): JSONObject {
+        val wanted = query.trim()
+        require(wanted.isNotEmpty()) { "app or package name is required" }
+        val packageManager = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val activities = packageManager.queryIntentActivities(launcherIntent, 0)
+        val match = activities.firstOrNull {
+            it.activityInfo.packageName.equals(wanted, ignoreCase = true)
+        } ?: activities.firstOrNull {
+            it.loadLabel(packageManager).toString().equals(wanted, ignoreCase = true)
+        } ?: activities.firstOrNull {
+            val label = it.loadLabel(packageManager).toString()
+            label.contains(wanted, ignoreCase = true) ||
+                it.activityInfo.packageName.contains(wanted, ignoreCase = true)
+        } ?: throw IllegalArgumentException("No launchable app matched: $query")
+        val info = match.activityInfo
+        val component = ComponentName(info.packageName, info.name)
+        val result = runCommand(
+            "am start -n " + shellQuote(component.flattenToString())
+        ).stdout.toString(StandardCharsets.UTF_8).trim()
+        return JSONObject()
+            .put("package", info.packageName)
+            .put("activity", info.name)
+            .put("component", component.flattenToString())
+            .put("output", result)
+    }
 
     fun screenDimensions(): Pair<Int, Int> {
         val size = screenSize()
@@ -395,9 +470,12 @@ class ShizukuBridge(
         }
     }
 
-    fun gesture(points: JSONArray) {
+    fun gesture(points: JSONArray, holdMs: Long = 0L) {
         require(points.length() >= 2) {
             "gesture requires at least 2 points"
+        }
+        require(holdMs >= 0L) {
+            "hold_ms must be >= 0"
         }
 
         val size = screenSize()
@@ -444,6 +522,9 @@ class ShizukuBridge(
                     injectMotionEvent(
                         createMotionEvent(downTime, MotionEvent.ACTION_MOVE, pointerIds, positions)
                     )
+                }
+                if (holdMs > 0L) {
+                    Thread.sleep(holdMs)
                 }
             } finally {
                 positions[0][0] = xs[points.length() - 1]

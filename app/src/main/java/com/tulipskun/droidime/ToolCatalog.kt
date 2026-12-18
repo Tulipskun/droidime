@@ -32,8 +32,9 @@ object ToolCatalog {
             "duration_ms" to integer("duration in milliseconds"),
             required = listOf("x1", "y1", "x2", "y2", "duration_ms")
         )))
-        put(tool("gesture", "Execute a custom touch path.", schema(
+        put(tool("gesture", "Execute a custom touch path. Use hold_ms to keep the final point held down before lifting, e.g. dragging a joystick to a direction and holding it.", schema(
             "points" to pointArray(),
+            "hold_ms" to integer("how long to hold the final point in milliseconds before lifting, default 0"),
             required = listOf("points")
         )))
         put(tool("multi_touch", "Execute multiple concurrent touch paths.", schema(
@@ -98,7 +99,28 @@ object ToolCatalog {
             required = listOf("action")
         )))
         put(tool("screen_size", "Return the screen width and height in pixels. Call this once before choosing coordinates.", schema()))
+        put(tool("device_state", "Return current device state in JSON: screen width/height, rotation degrees, lock state, and foreground package.", schema()))
+        put(tool("launch_app", "Launch an installed app by package name or visible app label.", schema(
+            "app" to JSONObject().put("type", "string").put("description", "package name or app label, e.g. com.aig.game or AIG"),
+            required = listOf("app")
+        )))
+        put(tool("observe", "Observe the current screen in one call: returns screen/device state as JSON, optional accessibility UI nodes, and/or a screenshot image. Set include_image=true for canvas games; set include_ui=true for apps with accessible nodes. Prefer this over separate screen_size + inspect_ui + screenshot calls.", schema(
+            "include_image" to JSONObject().put("type", "boolean").put("description", "include a screenshot image, default true"),
+            "include_ui" to JSONObject().put("type", "boolean").put("description", "include parsed UI hierarchy nodes, default false"),
+            "format" to JSONObject().put("type", "string").put("enum", JSONArray(listOf("jpeg", "png"))).put("description", "image format, default jpeg"),
+            "max_edge" to integer("longest image edge in pixels, default 1080"),
+            "quality" to integer("JPEG quality 10-100, default 70")
+        )))
+        put(tool("autoplay", "Start, stop, or query the built-in Gemini Decision 2 game agent on this device. It captures frames, decides direction/turn/jump/dash, and sends Shizuku input locally without MCP round trips. Requires a saved Gemini API key and Shizuku authorization.", schema(
+            "action" to JSONObject().put("type", "string").put("enum", JSONArray(listOf("start", "stop", "status"))).put("description", "start, stop or status; default status"),
+            "max_steps" to integer("maximum loop steps when starting, default 300")
+        )))
         put(tool("ui_hierarchy", "Dump the accessibility hierarchy as XML: text, resource ids and pixel bounds for every visible node. Cheaper than a screenshot and precise enough to tap by bounds.", schema()))
+        put(tool("list_skills", "List the operating skills/playbooks bundled in DroidIME for games and Android control.", schema()))
+        put(tool("get_skill", "Read one bundled skill/playbook by name (see list_skills). Skills contain safe step-by-step guidance for specific games such as Honkai: Star Rail or AIG.", schema(
+            "name" to JSONObject().put("type", "string").put("description", "skill name, e.g. honkai-star-rail, aig, general-android"),
+            required = listOf("name")
+        )))
         put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Requires a Gemini API key saved in DroidIME settings.", schema(
             "questions" to JSONObject()
                 .put("type", "object")

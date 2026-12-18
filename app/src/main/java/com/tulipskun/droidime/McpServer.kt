@@ -40,6 +40,7 @@ class McpServer(
 ) {
     private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
+    @Volatile private var gameAgent: GameAgent? = null
 
     @Synchronized
     fun start() {
@@ -65,6 +66,8 @@ class McpServer(
     fun stop() {
         running = false
         try { serverSocket?.close() } catch (_: Throwable) {}
+        gameAgent?.stop()
+        gameAgent = null
         executor.close()
     }
 
@@ -450,10 +453,17 @@ class McpServer(
                         .put("protocolVersion", negotiated)
                         .put(
                             "capabilities",
-                            JSONObject().put(
-                                "tools",
-                                JSONObject().put("listChanged", false)
-                            )
+                            JSONObject()
+                                .put(
+                                    "tools",
+                                    JSONObject().put("listChanged", false)
+                                )
+                                .put(
+                                    "resources",
+                                    JSONObject()
+                                        .put("subscribe", false)
+                                        .put("listChanged", false)
+                                )
                         )
                         .put(
                             "serverInfo",
@@ -477,10 +487,15 @@ class McpServer(
                                 "key_event, input_text, click_sequence. After every state-changing action, observe " +
                                 "again with inspect_ui, ui_hierarchy, or screenshot to verify the expected result; " +
                                 "do not claim success from an action response alone. If verification fails, " +
-                                "re-observe and retry only when safe. wait_for_ui can wait for a visible text, " +
-                                "content description, or resource ID. When a choice is ambiguous or needs " +
+                                "re-observe and retry only when safe. observe combines device state, optional UI " +
+                                "nodes and a screenshot in one call; device_state reports size, rotation and foreground " +
+                                "package; launch_app opens an app by package or label. wait_for_ui can wait for a visible text, " +
+                                "content description, or resource ID. gesture accepts hold_ms to hold the final point " +
+                                "(e.g. a joystick). When a choice is ambiguous or needs " +
                                 "verification, call decision to ask Gemini Decision 2 closed-ended questions about " +
-                                "the current screen, then act on the probabilities. For a deterministic multi-step path, send " +
+                                "the current screen, then act on the probabilities. autoplay runs the built-in Decision " +
+                                "game loop locally. Call list_skills/get_skill (or read MCP resources droidime://skills/<name>) " +
+                                "for bundled playbooks such as honkai-star-rail and aig. For a deterministic multi-step path, send " +
                                 "click_sequence with all coordinates in one call instead of several tap calls. " +
                                 "act_and_observe runs one action, waits for the UI to settle and returns a screenshot " +
                                 "in a single call; use it only when you need the screen immediately after acting. " +
@@ -505,6 +520,33 @@ class McpServer(
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()
                 result(id, callTool(name, args))
+            }
+
+            "resources/list" -> {
+                validateProtocolHeader(headers)
+                result(id, JSONObject().put("resources", SkillCatalog.resources()))
+            }
+
+            "resources/read" -> {
+                validateProtocolHeader(headers)
+                val uri = params.optString("uri")
+                val name = uri.removePrefix("droidime://skills/")
+                if (uri == name || SkillCatalog.find(name) == null) {
+                    throw ProtocolException("Unknown resource: $uri", -32602)
+                }
+                val text = SkillCatalog.read(executor.appContext(), name)
+                result(
+                    id,
+                    JSONObject().put(
+                        "contents",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("uri", uri)
+                                .put("mimeType", "text/markdown")
+                                .put("text", text)
+                        )
+                    )
+                )
             }
 
             "server/discover" -> result(
@@ -545,7 +587,10 @@ class McpServer(
                 }
 
                 "gesture" -> toolText("gesture completed") {
-                    executor.gesture(args.getJSONArray("points"))
+                    executor.gesture(
+                        args.getJSONArray("points"),
+                        args.optLong("hold_ms", 0L)
+                    )
                 }
 
                 "multi_touch" -> toolText("multi_touch completed") {
@@ -627,6 +672,117 @@ class McpServer(
                         .put("resultType", "complete")
                         .put("content", JSONArray().put(toolTextItem(xml)))
                         .put("isError", false)
+                }
+
+                "device_state" -> {
+                    val state = executor.deviceState()
+
+                    toolJson(state.toString(), state)
+                }
+
+                "launch_app" -> {
+                    val info = executor.launchApp(args.getString("app"))
+
+                    toolJson("Launched " + info.optString("package"), info)
+                }
+
+                "observe" -> {
+                    val state = executor.deviceState()
+                    val summary = JSONObject().put("state", state)
+                    if (args.optBoolean("include_ui", false)) {
+                        summary.put("ui", executor.inspectUi())
+                    }
+                    val content = JSONArray().put(toolTextItem(summary.toString()))
+                    if (args.optBoolean("include_image", true)) {
+                        val format = args.optString("format", "jpeg").lowercase()
+                        val bytes = executor.screenshotImage(
+                            format = format,
+                            maxEdge = args.optInt("max_edge", DEFAULT_SCREENSHOT_MAX_EDGE),
+                            quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY)
+                        )
+                        content.put(
+                            JSONObject()
+                                .put("type", "image")
+                                .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                                .put("mimeType", if (format == "png") "image/png" else "image/jpeg")
+                        )
+                    }
+                    JSONObject()
+                        .put("resultType", "complete")
+                        .put("content", content)
+                        .put("isError", false)
+                }
+
+                "autoplay" -> {
+                    val action = args.optString("action", "status").lowercase()
+                    when (action) {
+                        "start" -> {
+                            val context = executor.appContext()
+                            val apiKey = GeminiKeyStore.read(context)
+                                ?: throw IllegalStateException(
+                                    "Gemini API key is not saved in DroidIME settings"
+                                )
+                            val maxSteps = args.optInt("max_steps", DEFAULT_AUTOPLAY_STEPS)
+                                .coerceIn(1, 10_000)
+                            val agent = GameAgent(context, executor, apiKey)
+                            gameAgent?.stop()
+                            gameAgent = agent
+                            agent.start(maxSteps)
+                            toolJson(
+                                "autoplay started",
+                                JSONObject()
+                                    .put("running", true)
+                                    .put("status", agent.status())
+                                    .put("steps", agent.stepCount())
+                            )
+                        }
+                        "stop" -> {
+                            val agent = gameAgent
+                            agent?.stop()
+                            toolJson(
+                                "autoplay stopped",
+                                JSONObject()
+                                    .put("running", false)
+                                    .put("status", agent?.status() ?: "Stopped")
+                                    .put("steps", agent?.stepCount() ?: 0)
+                            )
+                        }
+                        "status" -> {
+                            val agent = gameAgent
+                            toolJson(
+                                "autoplay status",
+                                JSONObject()
+                                    .put("running", agent?.isRunning() == true)
+                                    .put("status", agent?.status() ?: "Stopped")
+                                    .put("steps", agent?.stepCount() ?: 0)
+                            )
+                        }
+                        else -> throw IllegalArgumentException(
+                            "Unknown autoplay action: $action (use start, stop or status)"
+                        )
+                    }
+                }
+
+                "list_skills" -> {
+                    val skills = JSONArray()
+                    SkillCatalog.list().forEach { skill ->
+                        skills.put(
+                            JSONObject()
+                                .put("name", skill.name)
+                                .put("title", skill.title)
+                                .put("description", skill.description)
+                        )
+                    }
+                    toolJson(
+                        skills.toString(),
+                        JSONObject().put("skills", skills)
+                    )
+                }
+
+                "get_skill" -> {
+                    val name = args.getString("name")
+                    val text = SkillCatalog.read(executor.appContext(), name)
+                    toolJson(text, JSONObject().put("name", name).put("content", text))
                 }
 
                 "decision" -> {
@@ -945,6 +1101,7 @@ class McpServer(
         // before observing; plain actions no longer pay this at all.
         private const val DEFAULT_SCREENSHOT_MAX_EDGE = 1080
         private const val DEFAULT_SCREENSHOT_QUALITY = 70
+        private const val DEFAULT_AUTOPLAY_STEPS = 300
         private const val DEFAULT_SETTLE_MILLIS = 400L
         private const val DEFAULT_SEQUENCE_DELAY_MILLIS = 50L
         private const val DEFAULT_WAIT_FOR_UI_TIMEOUT_MILLIS = 10_000L

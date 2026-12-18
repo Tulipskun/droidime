@@ -2,8 +2,6 @@ package com.tulipskun.droidime
 
 import android.content.ContentValues
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -82,16 +80,24 @@ class GameAgent(
             status = lastDecision
             trace.put(decision)
 
-            val direction = decision.optString("direction")
-            val confidence = decision.optDouble("directionConfidence", 0.0)
-            if (direction != "stay" && confidence >= MIN_DIRECTION_CONFIDENCE) {
-                bridge.gesture(joystickPoints(width, height, direction))
-            }
-            if (decision.optDouble("jump", 0.0) >= JUMP_THRESHOLD) {
-                bridge.tap(jumpX.toString(), jumpY.toString())
-            }
-            if (decision.optDouble("dash", 0.0) >= DASH_THRESHOLD) {
-                bridge.tap(dashX.toString(), dashY.toString())
+            val starVisible = decision.optDouble("starVisible", 1.0)
+            if (starVisible >= MIN_STAR_VISIBLE) {
+                val direction = decision.optString("direction")
+                val confidence = decision.optDouble("directionConfidence", 0.0)
+                if (direction != "stay" && confidence >= MIN_DIRECTION_CONFIDENCE) {
+                    bridge.gesture(
+                        joystickPoints(width, height, direction),
+                        GESTURE_HOLD_MILLIS
+                    )
+                }
+                if (decision.optDouble("jump", 0.0) >= JUMP_THRESHOLD) {
+                    bridge.tap(jumpX.toString(), jumpY.toString())
+                }
+                if (decision.optDouble("dash", 0.0) >= DASH_THRESHOLD) {
+                    bridge.tap(dashX.toString(), dashY.toString())
+                }
+            } else {
+                turnCamera(width, height, decision.optString("turn", "right"))
             }
 
             Thread.sleep(LOOP_DELAY_MILLIS)
@@ -121,6 +127,15 @@ class GameAgent(
 
         val questions = JSONObject()
             .put(
+                "star_visible",
+                JSONObject()
+                    .put("type", "noul")
+                    .put(
+                        "instructions",
+                        "Is a golden/yellow star shard clearly visible in this frame?"
+                    )
+            )
+            .put(
                 "direction",
                 JSONObject()
                     .put("type", "choice")
@@ -128,17 +143,34 @@ class GameAgent(
                         "instructions",
                         "This is one frame of a third-person Android game. The agent wants to " +
                             "collect golden star shards and make progress. Which direction should " +
-                            "the joystick be pushed for the next short step? Pick the option that " +
-                            "best moves the agent toward the nearest reachable goal while avoiding hazards."
+                            "the joystick be pushed for the next step? If no star is visible choose " +
+                            "forward to explore. Stay only when an obstacle blocks movement."
                     )
                     .put(
                         "criteria",
                         JSONObject()
-                            .put("forward", "Move toward the top of the screen: walking or climbing toward the goal.")
-                            .put("back", "Move toward the bottom of the screen: retreat or back away.")
-                            .put("left", "Move toward the left edge of the screen.")
-                            .put("right", "Move toward the right edge of the screen.")
-                            .put("stay", "No movement is better right now: wait or line up a jump.")
+                            .put("forward", "Move toward the top of the screen: toward a star or explore ahead.")
+                            .put("back", "Move toward the bottom of the screen: toward a star behind.")
+                            .put("left", "Move toward the left edge of the screen: toward a star on the left.")
+                            .put("right", "Move toward the right edge of the screen: toward a star on the right.")
+                            .put("stay", "Blocked by an obstacle; do not move.")
+                    )
+            )
+            .put(
+                "turn",
+                JSONObject()
+                    .put("type", "choice")
+                    .put(
+                        "instructions",
+                        "If no star is visible, which way should the camera turn to search for " +
+                            "the next golden shard? Prefer none when a star is already visible."
+                    )
+                    .put(
+                        "criteria",
+                        JSONObject()
+                            .put("none", "Do not rotate the camera.")
+                            .put("left", "Rotate the camera left.")
+                            .put("right", "Rotate the camera right.")
                     )
             )
             .put(
@@ -174,8 +206,10 @@ class GameAgent(
         val direction = answers.getJSONObject("direction")
         return JSONObject()
             .put("step", steps + 1)
+            .put("starVisible", answers.getJSONObject("star_visible").optDouble("noul", 0.0))
             .put("direction", direction.optString("choice", "stay"))
             .put("directionConfidence", direction.optDouble("confidence", 0.0))
+            .put("turn", answers.getJSONObject("turn").optString("choice", "none"))
             .put("jump", answers.getJSONObject("jump").optDouble("noul", 0.0))
             .put("dash", answers.getJSONObject("dash").optDouble("noul", 0.0))
             .put(
@@ -184,10 +218,25 @@ class GameAgent(
             )
     }
 
+    private fun turnCamera(width: Int, height: Int, turn: String) {
+        val y = (height * 0.42f).toInt()
+        if (turn == "left") {
+            val x1 = (width * 0.54f).toInt()
+            val x2 = (width * 0.71f).toInt()
+            bridge.swipe(x1.toString(), y.toString(), x2.toString(), y.toString(), 300L)
+        } else if (turn == "right") {
+            val x1 = (width * 0.75f).toInt()
+            val x2 = (width * 0.58f).toInt()
+            bridge.swipe(x1.toString(), y.toString(), x2.toString(), y.toString(), 300L)
+        }
+    }
+
     private fun formatDecision(decision: JSONObject): String =
         "step=" + decision.optInt("step") +
+            " visible=" + String.format("%.2f", decision.optDouble("starVisible")) +
             " direction=" + decision.optString("direction") +
             " (" + String.format("%.2f", decision.optDouble("directionConfidence")) + ")" +
+            " turn=" + decision.optString("turn") +
             " jump=" + String.format("%.2f", decision.optDouble("jump")) +
             " dash=" + String.format("%.2f", decision.optDouble("dash"))
 
@@ -207,9 +256,7 @@ class GameAgent(
 
         return JSONArray()
             .put(JSONObject().put("x", centerX).put("y", centerY).put("delay_ms", 0))
-            .put(JSONObject().put("x", edgeX).put("y", edgeY).put("delay_ms", 40))
-            .put(JSONObject().put("x", edgeX).put("y", edgeY).put("delay_ms", 80))
-            .put(JSONObject().put("x", edgeX).put("y", edgeY).put("delay_ms", 80))
+            .put(JSONObject().put("x", edgeX).put("y", edgeY).put("delay_ms", 60))
     }
 
     private fun jumpButton(width: Int, height: Int): Pair<Int, Int> =
@@ -255,10 +302,12 @@ class GameAgent(
     companion object {
         private const val TAG = "DroidIME-Agent"
         const val DECISION_MODEL = DecisionApi.MODEL
-        private const val MIN_DIRECTION_CONFIDENCE = 0.55
-        private const val JUMP_THRESHOLD = 0.60
+        private const val MIN_STAR_VISIBLE = 0.50
+        private const val MIN_DIRECTION_CONFIDENCE = 0.35
+        private const val JUMP_THRESHOLD = 0.65
         private const val DASH_THRESHOLD = 0.65
-        private const val LOOP_DELAY_MILLIS = 250L
+        private const val GESTURE_HOLD_MILLIS = 1000L
+        private const val LOOP_DELAY_MILLIS = 100L
 
         @Volatile
         private var lastTrace: JSONArray? = null
