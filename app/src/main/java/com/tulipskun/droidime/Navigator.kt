@@ -30,8 +30,10 @@ object Navigator {
             (screenWidth * 0.14f).toInt(),
             (screenHeight * 0.26f).toInt()
         )
-        val joystickX = (screenWidth * 0.175f).toInt()
-        val joystickY = (screenHeight * 0.74f).toInt()
+        // Measured on-device: joystick base ring center sits at fractions
+        // (0.217, 0.772). Starting off-center biases drag direction.
+        val joystickX = (screenWidth * 0.217f).toInt()
+        val joystickY = (screenHeight * 0.772f).toInt()
         val joystickRadius = (minOf(screenWidth, screenHeight) * 0.16f).toInt()
         val cameraY = (screenHeight * 0.42f).toInt()
         val trace = JSONArray()

@@ -886,6 +886,28 @@ class McpServer(
                                 .put("resolution", resolution)
                         )
                     }
+                    // Optional caller-supplied images (e.g. a current minimap
+                    // crop plus a target minimap crop from a walkthrough
+                    // video). Forwarded as-is so the on-device API key can
+                    // judge image pairs the caller captured locally.
+                    val extraImages = args.optJSONArray("images")
+                    if (extraImages != null) {
+                        for (i in 0 until extraImages.length()) {
+                            val image = extraImages.optJSONObject(i) ?: continue
+                            val data = image.optString("data")
+                            if (data.isBlank()) continue
+                            input.put(
+                                JSONObject()
+                                    .put("type", "image")
+                                    .put("data", data)
+                                    .put(
+                                        "mime_type",
+                                        image.optString("mime_type", "image/jpeg")
+                                    )
+                                    .put("resolution", resolution)
+                            )
+                        }
+                    }
                     val response = DecisionApi.post(
                         apiKey,
                         JSONObject()

@@ -147,13 +147,16 @@ object ToolCatalog {
             "stop_distance" to integer("stop when marker is this many minimap pixels from player, default 36"),
             "hold_ms" to integer("joystick hold per step in milliseconds, default 1000")
         )))
-        put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Requires a Gemini API key saved in DroidIME settings.", schema(
+        put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Optionally pass `images` (base64 [{data, mime_type}]) to judge caller-supplied image pairs — e.g. current minimap crop vs target minimap crop from a walkthrough video — instead of, or in addition to, the live screenshot. Requires a Gemini API key saved in DroidIME settings.", schema(
             "questions" to JSONObject()
                 .put("type", "object")
                 .put("description", "Map of question id to a question object. type is noul (yes/no), choice (pick one criteria key), or score (rubric array). Example: {\"is_installed\":{\"type\":\"noul\",\"instructions\":\"Is the app installed?\"}}"),
             "input" to JSONObject()
                 .put("type", "string")
                 .put("description", "Optional text context about the app, game or goal."),
+            "images" to JSONObject()
+                .put("type", "array")
+                .put("description", "Optional caller-supplied images [{data: base64, mime_type}], appended after the live screenshot (if included). Set include_image=false to judge only these images, e.g. a pair of minimap crops."),
             "include_image" to JSONObject()
                 .put("type", "boolean")
                 .put("description", "Send a screenshot of the current screen, default true."),
