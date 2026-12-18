@@ -27,6 +27,10 @@ Count FROM THE RIGHT (user's convention). Verified on-device 2026-12-18:
 - 7th: hand/quest icon (often red `!`)
 - 8th (leftmost of the row): store/bag-with-clock icon
 To re-verify: crop the top-right HUD strip (x 55%-100%, y 0%-22%) and count icons right-to-left before tapping.
+- Verified flow (2026-12-18): tap the 4th-from-right icon -> Survival Index opens on the Character Build tab (2nd tab, highlighted).
+- Survival Index top tab bar, count FROM THE LEFT: 1 emblem, 2 swirl (Character Build), **3 planet/ring = Cosmic Strife**, 4 fan/shell, 5 circled with "New" badge.
+- Verified tap for tab 3 (Cosmic Strife): **(825, 168) px** on 2400x1080 (locate bounds [750,135,900,202]). Manual fraction estimates from screenshots missed by ~50px vertically twice — prefer `locate` bounds for thin tab bars.
+- Cosmic Strife tab shows Currency Wars (left column) with Accumulated Points; its **Go button at (1756, 944) px** opens the "Currency Wars: Voyage Into the Canvas Season Update Details" popup (Details button + X close) — it does not start matchmaking directly.
 
 ## Known first-run flow (update as screens are observed)
 - App launch -> HoYoverse/Cognosphere splash -> possible resource download/update screen (wait, check percentage) -> login/account or notice dialogs -> main menu / lobby.
