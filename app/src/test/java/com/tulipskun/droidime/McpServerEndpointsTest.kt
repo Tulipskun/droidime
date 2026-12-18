@@ -32,7 +32,11 @@ class McpServerEndpointsTest {
     private fun newServer(endpointPath: String = "/pixel"): McpServer {
         val context = RuntimeEnvironment.getApplication()
         val prefs = context.getSharedPreferences("mcp_endpoints_test", Context.MODE_PRIVATE)
-        return McpServer(executor = ShizukuBridge(context, prefs), endpointPath = endpointPath)
+        return McpServer(
+            port = CloudflareTunnelConfig.LOCAL_PORT,
+            executor = ShizukuBridge(context, prefs),
+            endpointPath = endpointPath
+        )
     }
 
     private fun send(server: McpServer, rawRequest: String): HttpResponse {

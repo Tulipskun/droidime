@@ -4,6 +4,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object ToolCatalog {
+    fun hasTool(name: String): Boolean {
+        val tools = definitions()
+        for (i in 0 until tools.length()) {
+            if (tools.getJSONObject(i).optString("name") == name) return true
+        }
+        return false
+    }
+
     fun definitions(): JSONArray = JSONArray().apply {
         put(tool("tap", "Tap a pixel coordinate on the current screen.", schema(
             "x" to pixel("horizontal pixel offset from the left edge, e.g. 540"),
@@ -100,7 +108,7 @@ object ToolCatalog {
                             .put("y", pixel("vertical pixel offset from the top edge, e.g. 600"))
                             .put("delay_ms", integer("delay after point"))
                     )
-                    .put("required", JSONArray(listOf("x", "y", "delay_ms")))
+                    .put("required", JSONArray(listOf("x", "y")))
             )
 
     private fun pointerArray(): JSONObject =

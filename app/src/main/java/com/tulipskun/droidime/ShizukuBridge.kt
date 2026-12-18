@@ -197,19 +197,22 @@ class ShizukuBridge(
         overlay?.showTap(px, py)
 
         // Direct binder injection: `input tap` costs a full shell process per tap.
-        val downTime = SystemClock.uptimeMillis()
-        val pointerIds = intArrayOf(0)
-        val positions = arrayOf(intArrayOf(px, py))
+        synchronized(lock) {
+            ensureReady()
+            val downTime = SystemClock.uptimeMillis()
+            val pointerIds = intArrayOf(0)
+            val positions = arrayOf(intArrayOf(px, py))
 
-        injectMotionEvent(
-            createMotionEvent(downTime, MotionEvent.ACTION_DOWN, pointerIds, positions)
-        )
-        try {
-            Thread.sleep(TAP_HOLD_MILLIS)
-        } finally {
             injectMotionEvent(
-                createMotionEvent(downTime, MotionEvent.ACTION_UP, pointerIds, positions)
+                createMotionEvent(downTime, MotionEvent.ACTION_DOWN, pointerIds, positions)
             )
+            try {
+                Thread.sleep(TAP_HOLD_MILLIS)
+            } finally {
+                injectMotionEvent(
+                    createMotionEvent(downTime, MotionEvent.ACTION_UP, pointerIds, positions)
+                )
+            }
         }
     }
 
@@ -245,12 +248,15 @@ class ShizukuBridge(
 
         overlay?.showLongPress(px, py, durationMs)
 
-        val downTime = SystemClock.uptimeMillis()
-        injectMotionEvent(createMotionEvent(downTime, MotionEvent.ACTION_DOWN, intArrayOf(0), arrayOf(intArrayOf(px, py))))
-        try {
-            Thread.sleep(durationMs)
-        } finally {
-            injectMotionEvent(createMotionEvent(downTime, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(intArrayOf(px, py))))
+        synchronized(lock) {
+            ensureReady()
+            val downTime = SystemClock.uptimeMillis()
+            injectMotionEvent(createMotionEvent(downTime, MotionEvent.ACTION_DOWN, intArrayOf(0), arrayOf(intArrayOf(px, py))))
+            try {
+                Thread.sleep(durationMs)
+            } finally {
+                injectMotionEvent(createMotionEvent(downTime, MotionEvent.ACTION_UP, intArrayOf(0), arrayOf(intArrayOf(px, py))))
+            }
         }
     }
 
@@ -275,36 +281,39 @@ class ShizukuBridge(
 
         // Direct binder injection with interpolated MOVE events, so a swipe does
         // not wait on a shell process and keeps a smooth motion path.
-        val downTime = SystemClock.uptimeMillis()
-        val pointerIds = intArrayOf(0)
-        val positions = arrayOf(intArrayOf(px1, py1))
+        synchronized(lock) {
+            ensureReady()
+            val downTime = SystemClock.uptimeMillis()
+            val pointerIds = intArrayOf(0)
+            val positions = arrayOf(intArrayOf(px1, py1))
 
-        injectMotionEvent(
-            createMotionEvent(downTime, MotionEvent.ACTION_DOWN, pointerIds, positions)
-        )
-
-        val stepDelay = if (durationMs > 0) durationMs / SWIPE_STEPS else 0L
-
-        try {
-            for (step in 1..SWIPE_STEPS) {
-                val fraction = step.toFloat() / SWIPE_STEPS
-                positions[0][0] = (px1 + (px2 - px1) * fraction).toInt()
-                positions[0][1] = (py1 + (py2 - py1) * fraction).toInt()
-
-                injectMotionEvent(
-                    createMotionEvent(downTime, MotionEvent.ACTION_MOVE, pointerIds, positions)
-                )
-
-                if (stepDelay > 0) {
-                    Thread.sleep(stepDelay)
-                }
-            }
-        } finally {
-            positions[0][0] = px2
-            positions[0][1] = py2
             injectMotionEvent(
-                createMotionEvent(downTime, MotionEvent.ACTION_UP, pointerIds, positions)
+                createMotionEvent(downTime, MotionEvent.ACTION_DOWN, pointerIds, positions)
             )
+
+            val stepDelay = if (durationMs > 0) durationMs / SWIPE_STEPS else 0L
+
+            try {
+                for (step in 1..SWIPE_STEPS) {
+                    val fraction = step.toFloat() / SWIPE_STEPS
+                    positions[0][0] = (px1 + (px2 - px1) * fraction).toInt()
+                    positions[0][1] = (py1 + (py2 - py1) * fraction).toInt()
+
+                    injectMotionEvent(
+                        createMotionEvent(downTime, MotionEvent.ACTION_MOVE, pointerIds, positions)
+                    )
+
+                    if (stepDelay > 0) {
+                        Thread.sleep(stepDelay)
+                    }
+                }
+            } finally {
+                positions[0][0] = px2
+                positions[0][1] = py2
+                injectMotionEvent(
+                    createMotionEvent(downTime, MotionEvent.ACTION_UP, pointerIds, positions)
+                )
+            }
         }
     }
 
@@ -492,19 +501,18 @@ class ShizukuBridge(
 
     private data class ScreenSize(val width: Int, val height: Int)
 
-    // `wm size` reports the natural display size and does not change on rotation,
-    // so it is resolved once instead of spawning a shell for every gesture.
+    // Only the `wm size` shell fallback is cached. The local display metrics are
+    // read fresh because they change when the device rotates, and a stale size
+    // would make every pixel coordinate land on the wrong element.
     @Volatile
-    private var cachedScreenSize: ScreenSize? = null
+    private var cachedFallbackScreenSize: ScreenSize? = null
 
     fun invalidateScreenSize() {
-        cachedScreenSize = null
+        cachedFallbackScreenSize = null
     }
 
     @Suppress("DEPRECATION")
     private fun screenSize(): ScreenSize {
-        cachedScreenSize?.let { return it }
-
         // Read the display locally. This needs no Shizuku call, so coordinate
         // maths and the visible pointer keep working even when the privileged
         // shell bridge is unavailable.
@@ -526,18 +534,19 @@ class ShizukuBridge(
             null
         }
 
-        val size = if (local != null && local.width > 0 && local.height > 0) {
-            local
-        } else {
-            val output = runCommand("wm size").stdout
-                .toString(StandardCharsets.UTF_8)
-            val match = Regex("[0-9]+x[0-9]+").findAll(output).lastOrNull()
-                ?: throw IllegalStateException("Unable to determine screen size")
-            val parts = match.value.split("x")
-            ScreenSize(parts[0].toInt(), parts[1].toInt())
+        if (local != null && local.width > 0 && local.height > 0) {
+            return local
         }
 
-        cachedScreenSize = size
+        cachedFallbackScreenSize?.let { return it }
+
+        val output = runCommand("wm size").stdout
+            .toString(StandardCharsets.UTF_8)
+        val match = Regex("[0-9]+x[0-9]+").findAll(output).lastOrNull()
+            ?: throw IllegalStateException("Unable to determine screen size")
+        val parts = match.value.split("x")
+        val size = ScreenSize(parts[0].toInt(), parts[1].toInt())
+        cachedFallbackScreenSize = size
         Log.d(TAG, "screenSize = " + size.width + "x" + size.height)
         return size
     }
@@ -568,7 +577,11 @@ class ShizukuBridge(
                 "Coordinate '" + value + "' must be a pixel number, e.g. 540"
             )
         require(pixel >= 0.0) { "Coordinate must not be negative" }
-        return kotlin.math.round(pixel).toInt().coerceIn(0, size - 1)
+        val rounded = kotlin.math.round(pixel).toInt()
+        require(rounded in 0 until size) {
+            "Coordinate $value is outside the screen (valid pixels 0..${size - 1})"
+        }
+        return rounded
     }
 
     private fun createMotionEvent(
@@ -791,9 +804,14 @@ class ShizukuBridge(
         )
 
     fun inputText(text: String) {
+        if (text.isEmpty()) return
+
         val escaped = shellQuote(text)
 
-        if (text.all { it.code < 128 }) {
+        // `input text` only understands printable ASCII and turns control
+        // characters such as newlines into no-ops. Anything else goes through
+        // the clipboard and a paste key event instead.
+        if (text.all { it.code in 32..126 }) {
             runCommand("input text " + escaped)
             return
         }
@@ -886,19 +904,27 @@ class ShizukuBridge(
      * screenshot does not, so agents can act without vision on every step.
      */
     fun uiHierarchy(): String {
-        val remote = "/data/local/tmp/droid_mcp_ui.xml"
+        val remote = "/data/local/tmp/droid_mcp_ui_" + android.os.Process.myPid() + "_" +
+            Thread.currentThread().id + "_" + System.nanoTime() + ".xml"
 
-        runCommand("uiautomator dump " + remote + " >/dev/null 2>&1 || true")
-        val xml = runCommand("cat " + remote).stdout.toString(StandardCharsets.UTF_8)
+        try {
+            runCommand("uiautomator dump " + remote + " >/dev/null 2>&1 || true")
+            val xml = runCommand("cat " + remote).stdout.toString(StandardCharsets.UTF_8)
 
-        if (xml.isBlank()) {
-            throw IllegalStateException(
-                "uiautomator produced no hierarchy; the foreground app may block accessibility dumps"
-            )
+            if (xml.isBlank()) {
+                throw IllegalStateException(
+                    "uiautomator produced no hierarchy; the foreground app may block accessibility dumps"
+                )
+            }
+
+            return xml
+        } finally {
+            try {
+                runCommand("rm -f " + remote + " >/dev/null 2>&1 || true")
+            } catch (_: Throwable) {
+                // Best-effort cleanup must not hide the original failure.
+            }
         }
-
-        runCommand("rm -f " + remote + " >/dev/null 2>&1 || true")
-        return xml
     }
 
     /**
@@ -937,6 +963,7 @@ class ShizukuBridge(
         if (source.width <= MAX_SCREENSHOT_EDGE &&
             source.height <= MAX_SCREENSHOT_EDGE
         ) {
+            source.recycle()
             return png
         }
 
@@ -971,25 +998,60 @@ class ShizukuBridge(
         val nodePattern = Regex("<node\\s+([^>]*?)/?>")
         val attributePattern = Regex("([A-Za-z_-]+)=\"([^\"]*)\"")
 
-        for (match in nodePattern.findAll(xml).take(250)) {
+        for (match in nodePattern.findAll(xml)) {
+            if (result.length() >= MAX_UI_NODES) break
             val attrs = attributePattern.findAll(match.groupValues[1])
-                .associate { it.groupValues[1] to it.groupValues[2] }
+                .associate { it.groupValues[1] to decodeXml(it.groupValues[2]) }
             val text = attrs["text"].orEmpty()
             val desc = attrs["content-desc"].orEmpty()
             val resource = attrs["resource-id"].orEmpty()
-            if (text.isBlank() && desc.isBlank() && resource.isBlank()) continue
+            val clickable = attrs["clickable"] == "true"
+            val longClickable = attrs["long-clickable"] == "true"
+            val scrollable = attrs["scrollable"] == "true"
+            if (text.isBlank() && desc.isBlank() && resource.isBlank() &&
+                !clickable && !longClickable && !scrollable
+            ) {
+                continue
+            }
             result.put(
                 JSONObject()
                     .put("text", text)
                     .put("contentDescription", desc)
                     .put("resourceId", resource)
                     .put("className", attrs["class"].orEmpty())
-                    .put("clickable", attrs["clickable"] == "true")
+                    .put("clickable", clickable)
+                    .put("longClickable", longClickable)
+                    .put("scrollable", scrollable)
                     .put("enabled", attrs["enabled"] != "false")
+                    .put("checked", attrs["checked"] == "true")
+                    .put("selected", attrs["selected"] == "true")
                     .put("bounds", attrs["bounds"].orEmpty())
             )
         }
         return result
+    }
+
+    private fun decodeXml(value: String): String {
+        if (!value.contains('&')) return value
+        val named = Regex("&(amp|lt|gt|quot|apos);")
+        val numeric = Regex("&#(\\d+);")
+        val hexNumeric = Regex("&#x([0-9a-fA-F]+);")
+        var decoded = named.replace(value) {
+            when (it.groupValues[1]) {
+                "amp" -> "&"
+                "lt" -> "<"
+                "gt" -> ">"
+                "quot" -> "\""
+                else -> "'"
+            }
+        }
+        decoded = numeric.replace(decoded) {
+            it.groupValues[1].toInt().toChar().toString()
+        }
+        decoded = hexNumeric.replace(decoded) {
+            it.groupValues[1].toInt(16).toChar().toString()
+        }
+        return decoded
     }
 
     fun inspectUi(): JSONArray = parseUiNodes(uiHierarchy())
@@ -1072,6 +1134,7 @@ class ShizukuBridge(
     companion object {
         private const val TAG = "DroidIME-Bridge"
         private const val MAX_SCREENSHOT_EDGE = 1500
+        private const val MAX_UI_NODES = 250
         private const val TAP_HOLD_MILLIS = 40L
         private const val SWIPE_STEPS = 12
         private const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT = 1

@@ -76,8 +76,12 @@ class McpServer(
                 // Idle keep-alive connections are dropped instead of pinning a thread.
                 s.soTimeout = KEEP_ALIVE_TIMEOUT_MILLIS
                 val input = BufferedInputStream(s.getInputStream())
+                var firstRequest = true
 
-                while (running) {
+                // Serve at least the first request even when a caller drives handle()
+                // directly, then keep serving while the server is running.
+                while (running || firstRequest) {
+                    firstRequest = false
                     val requestLine = readLine(input) ?: return
                     if (requestLine.isBlank()) continue
 
@@ -141,14 +145,14 @@ class McpServer(
                             try {
                                 val png = executor.screenshot()
                                 if (png.isEmpty()) {
-                                    writeResponse(output, 503, "text/plain", "Screenshot unavailable", cors = true, keepAlive = keepAlive)
+                                    writeResponse(output, 503, "application/json", error(null, -32603, "Screenshot unavailable"), cors = true, keepAlive = keepAlive)
                                 } else {
                                     writeResponse(output, 200, "image/png", png, cors = true, keepAlive = keepAlive)
                                 }
                             } catch (e: SecurityException) {
-                                writeResponse(output, 403, "text/plain", e.message ?: "Permission denied", cors = true, keepAlive = keepAlive)
+                                writeResponse(output, 403, "application/json", error(null, -32603, e.message ?: "Permission denied"), cors = true, keepAlive = keepAlive)
                             } catch (e: Throwable) {
-                                writeResponse(output, 503, "text/plain", e.message ?: "Screenshot unavailable", cors = true, keepAlive = keepAlive)
+                                writeResponse(output, 500, "application/json", error(null, -32603, e.message ?: "Screenshot unavailable"), cors = true, keepAlive = keepAlive)
                             }
                         }
                         if (keepAlive) continue else return
@@ -160,19 +164,23 @@ class McpServer(
                             if (keepAlive) continue else return
                         }
                         val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
-                        if (contentLength < 0 || contentLength > MAX_BODY) throw ProtocolException(\"body too large\", -32600)
+                        if (contentLength < 0 || contentLength > MAX_BODY) throw ProtocolException("body too large", -32600)
                         val bodyBytes = if (contentLength > 0) readExactly(input, contentLength) else ByteArray(0)
                         try {
-                            val req = try { JSONObject(String(bodyBytes, StandardCharsets.UTF_8)) } catch (e: org.json.JSONException) { throw ProtocolException(e.message ?: \"invalid json\", -32700) }
+                            val req = try { JSONObject(String(bodyBytes, StandardCharsets.UTF_8)) } catch (e: org.json.JSONException) { throw ProtocolException(e.message ?: "invalid json", -32700) }
                             val name = req.optString("name").ifBlank { req.optString("tool") }
                             val id = req.opt("id")
                             if (name.isBlank()) {
                                 writeResponse(output, 400, "application/json", error(id, -32602, "Missing tool name"), cors = true, keepAlive = keepAlive)
+                            } else if (!ToolCatalog.hasTool(name)) {
+                                throw ProtocolException("Unknown tool: $name", -32601)
                             } else {
                                 val args = req.optJSONObject("arguments") ?: JSONObject()
                                 val toolResult = callTool(name, args)
                                 writeResponse(output, 200, "application/json", result(id, toolResult), cors = true, keepAlive = keepAlive)
                             }
+                        } catch (e: ProtocolException) {
+                            writeResponse(output, 400, "application/json", error(null, e.code, e.message ?: "Invalid tool request"), cors = true, keepAlive = keepAlive)
                         } catch (e: IllegalArgumentException) {
                             writeResponse(output, 400, "application/json", error(null, -32602, e.message ?: "Invalid tool request"), cors = true, keepAlive = keepAlive)
                         } catch (e: Throwable) {
@@ -564,7 +572,7 @@ class McpServer(
                 "find_and_tap" -> {
                     val match = executor.findAndTapUi(args.getString("query"))
 
-                    toolText("find_and_tap completed: " + match)
+                    toolJson("find_and_tap completed: " + match, match)
                 }
 
                 "wait_for_ui" -> {
@@ -573,7 +581,7 @@ class McpServer(
                         args.optLong("timeout_ms", DEFAULT_WAIT_FOR_UI_TIMEOUT_MILLIS)
                     )
 
-                    toolText(match.toString())
+                    toolJson(match.toString(), match)
                 }
 
                 // Atomic chained execution: N taps in one round trip. This is the
@@ -601,15 +609,10 @@ class McpServer(
                 "screen_size" -> {
                     val (width, height) = executor.screenDimensions()
 
-                    JSONObject()
-                        .put("resultType", "complete")
-                        .put(
-                            "content",
-                            JSONArray().put(
-                                toolTextItem("width=" + width + " height=" + height)
-                            )
-                        )
-                        .put("isError", false)
+                    toolJson(
+                        "width=" + width + " height=" + height,
+                        JSONObject().put("width", width).put("height", height)
+                    )
                 }
 
                 "ui_hierarchy" -> {
@@ -724,6 +727,9 @@ class McpServer(
             .put("content", JSONArray().put(toolTextItem(text)))
             .put("isError", false)
 
+    private fun toolJson(text: String, structured: JSONObject): JSONObject =
+        toolText(text).put("structuredContent", structured)
+
     private fun toolTextItem(text: String): JSONObject =
         JSONObject()
             .put("type", "text")
@@ -831,7 +837,9 @@ class McpServer(
                 append("Access-Control-Allow-Headers: Content-Type, Authorization, MCP-Protocol-Version, Mcp-Method, Mcp-Name\r\n")
             }
             if (contentType != null) {
-                append("Content-Type: ").append(contentType).append("\r\n")
+                append("Content-Type: ").append(contentType)
+                if (contentType == "application/json") append("; charset=utf-8")
+                append("\r\n")
             }
             append("Content-Length: ").append(bytes.size).append("\r\n")
             append("X-Content-Type-Options: nosniff\r\n")
@@ -853,6 +861,7 @@ class McpServer(
         404 -> "Not Found"
         405 -> "Method Not Allowed"
         500 -> "Internal Server Error"
+        503 -> "Service Unavailable"
         else -> "Error"
     }
 
