@@ -59,7 +59,7 @@ class McpServerEndpointsTest {
     @Test
     fun healthzReturnsOkAndEscapesDeviceName() {
         val server = newServer("/dev\"1\\a")
-        val res = send(server, "GET /dev\"1\\a/healthz HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok\r\nConnection: close\r\n\r\n")
+        val res = send(server, "GET /dev\"1\\a/healthz HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nConnection: close\r\n\r\n")
         assertEquals(200, res.status)
         assertEquals("application/json; charset=utf-8", res.headers["content-type"])
         val json = JSONObject(res.body)
@@ -81,7 +81,7 @@ class McpServerEndpointsTest {
 
     @Test
     fun screenReturns500JsonWhenShizukuUnavailable() {
-        val res = send(newServer(), "GET /pixel/screen HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok\r\nConnection: close\r\n\r\n")
+        val res = send(newServer(), "GET /pixel/screen HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nConnection: close\r\n\r\n")
         assertEquals(500, res.status)
         assertEquals(-32603, JSONObject(res.body).getJSONObject("error").getInt("code"))
     }
@@ -89,7 +89,7 @@ class McpServerEndpointsTest {
     @Test
     fun toolRejectsInvalidJsonWith400() {
         val body = "{bad"
-        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body")
+        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body")
         assertEquals(400, res.status)
         assertEquals(-32700, JSONObject(res.body).getJSONObject("error").getInt("code"))
     }
@@ -105,14 +105,14 @@ class McpServerEndpointsTest {
     @Test
     fun toolRejectsUnknownToolWith400() {
         val body = "{\"name\":\"no_such_tool\",\"arguments\":{}}"
-        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer tok\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body")
+        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body")
         assertEquals(400, res.status)
         assertEquals(-32601, JSONObject(res.body).getJSONObject("error").getInt("code"))
     }
 
     @Test
     fun toolRejectsOversizedBodyWith400() {
-        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2097152\r\nConnection: close\r\n\r\n")
+        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nContent-Length: 2097152\r\nConnection: close\r\n\r\n")
         assertEquals(400, res.status)
         assertEquals(-32600, JSONObject(res.body).getJSONObject("error").getInt("code"))
     }
