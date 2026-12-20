@@ -36,7 +36,8 @@ private const val LIVE_IDLE_MILLIS = 10L
 class McpServer(
     private val port: Int,
     private val executor: ShizukuBridge,
-    private val endpointPath: String
+    private val endpointPath: String,
+    private val authToken: String
 ) {
     private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
@@ -99,6 +100,20 @@ class McpServer(
                     val path = parts[1].substringBefore('?')
                     val headers = readHeaders(input)
                     val keepAlive = headers["connection"]?.lowercase()?.contains("keep-alive") == true
+
+                    // Every client must carry the endpoint's token. CORS preflights
+                    // carry no headers by design, so they are the one exception.
+                    if (method != "OPTIONS" && !authorized(headers)) {
+                        writeResponse(
+                            output,
+                            401,
+                            "application/json",
+                            error(null, -32001, "Unauthorized"),
+                            cors = true,
+                            keepAlive = keepAlive
+                        )
+                        if (keepAlive) continue else return
+                    }
 
                     // A picture stream, for a pane that wants to watch instead of
                     // asking again and again. One screenshot per request costs a
@@ -414,6 +429,9 @@ class McpServer(
 
         return headers
     }
+
+    private fun authorized(headers: Map<String, String>): Boolean =
+        BearerAuth.authorized(headers["authorization"], authToken)
 
     private fun validateProtocolHeader(headers: Map<String, String>) {
         val headerProtocol = headers["mcp-protocol-version"]

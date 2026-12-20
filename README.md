@@ -33,7 +33,19 @@ CF_TOKEN and the generated Tunnel Token are encrypted separately using Android K
 
 The cloudflared binaries for arm64-v8a, armeabi-v7a and x86_64 are built in CI and published as `cloudflared-binaries.zip` next to the APK, with `cloudflared-version.txt` recording the cloudflared build. The app downloads the binary for the device on first tunnel start, verifies its SHA-256 against the manifest, and reuses the cached copy across app updates unless that build changes. Android 7.0 (API 24) or later is required.
 
-**Security:** Use a dedicated Cloudflare API Token with only the permissions above. The MCP endpoint has no built-in client login; gateway requests are protected by Cloudflare Access and the Worker injects its service-token credentials when proxying to the device origin.
+**Security:** Use a dedicated Cloudflare API Token with only the permissions above. Gateway requests are protected by Cloudflare Access and the Worker injects its service-token credentials when proxying to the device origin.
+
+On top of the gateway, the endpoint itself requires `Authorization: Bearer <token>` on every request except CORS preflights. The token is 32 random bytes generated per install, kept in the app's `droid_mcp` preferences, never in the APK, and rotateable from **Remote control · MCP → Rotate MCP token** (which restarts the MCP server). Copy it with **Copy MCP token** and send it from every client:
+
+```json
+"droidime": {
+  "type": "remote",
+  "url": "http://<host>:<port>/<device-name>",
+  "headers": { "Authorization": "Bearer <token>" }
+}
+```
+
+Clients that do not send it get `401 Unauthorized`.
 
 The Worker that answers `mcp.aixodia.dpdns.org` is not built here: it lives in [Tulipskun/aixodia-workers](https://github.com/Tulipskun/aixodia-workers) (`mcp-gateway/`), which owns the `DEVICE_TUNNELS` namespace the provisioning above writes to.
 

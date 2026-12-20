@@ -255,7 +255,7 @@ class MainActivity : Activity() {
         remoteCard.addView(sectionTitle("Remote control · MCP"))
         remoteCard.addView(TextView(this).apply {
             text = "Expose Android control tools at https://${DeviceEndpoint.HOST}/<device-name>. " +
-                "Cloudflare Access protects the gateway; the endpoint has no client login."
+                "Every request must carry the bearer token below; the client is locked out without it."
             textSize = 13f
             setTextColor(mutedColor)
             setPadding(0, 0, 0, dp(9))
@@ -479,6 +479,31 @@ class MainActivity : Activity() {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("DroidIME MCP", url))
                 Toast.makeText(this, "MCP endpoint copied", Toast.LENGTH_SHORT).show()
             }
+        })
+        remoteCard.addView(TextView(this).apply {
+            text = "Clients must send Authorization: Bearer <token>. The token is random per install; " +
+                "rotate it here to lock out anything still holding the old one."
+            textSize = 12f
+            setTextColor(mutedColor)
+            setPadding(0, dp(10), 0, dp(4))
+        })
+        remoteCard.addView(actionButton("Copy MCP token") {
+            val token = AuthToken.getOrCreate(PrefsTokenStore(this))
+            getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("DroidIME MCP token", token))
+            Toast.makeText(this, "MCP token copied", Toast.LENGTH_SHORT).show()
+        })
+        remoteCard.addView(actionButton("Rotate MCP token") {
+            AlertDialog.Builder(this)
+                .setTitle("Rotate MCP token?")
+                .setMessage("Every client using the current token stops working until it is updated, and the MCP server restarts.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Rotate") { _, _ ->
+                    AuthToken.rotate(PrefsTokenStore(this))
+                    stopService(Intent(this, McpService::class.java))
+                    refreshRemoteStatus()
+                    Toast.makeText(this, "MCP token rotated. Copy the new token to your client.", Toast.LENGTH_LONG).show()
+                }.show()
         })
         remoteCard.addView(sectionTitle("Webhook"))
         webhookField = EditText(this).apply {

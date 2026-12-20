@@ -32,11 +32,13 @@ sequence is the route, and progress is measured on minimap crops.
 
 Usage:
     python3 tools/follow_youtube.py --video soulglad.webm \
-        --start 6 --end 16 --url http://127.0.0.1:47837/neo-3t
+        --start 6 --end 16 --url http://127.0.0.1:47837/neo-3t \
+        --token "$DROIDIME_MCP_TOKEN"
     python3 tools/follow_youtube.py --video soulglad.webm --start 6 --end 16 --extract-only
     python3 tools/follow_youtube.py --video soulglad.webm --start 6 --end 16 --plan-only
 
-Requires: ffmpeg on PATH, DroidIME MCP at --url (or $DROIDIME_MCP_URL), and a
+Requires: ffmpeg on PATH, DroidIME MCP at --url (or $DROIDIME_MCP_URL) with its
+bearer token in --token (or $DROIDIME_MCP_TOKEN), and a
 Gemini API key saved in DroidIME settings (used by the device `decision`
 tool; no key needed on this host). The device app must support the
 `decision` tool's `images` parameter (pair-of-crops judging).
@@ -77,8 +79,9 @@ MOVE_CRITERIA = {
 
 
 class Mcp:
-    def __init__(self, url: str, timeout: float = 60.0) -> None:
+    def __init__(self, url: str, token: str | None = None, timeout: float = 60.0) -> None:
         self.url = url
+        self.token = token or os.environ.get("DROIDIME_MCP_TOKEN", "").strip()
         self.timeout = timeout
         self.next_id = 0
 
@@ -89,6 +92,7 @@ class Mcp:
             headers={
                 "Content-Type": "application/json",
                 "MCP-Protocol-Version": PROTOCOL_VERSION,
+                "Authorization": f"Bearer {self.token}",
             },
             method="POST",
         )
@@ -579,6 +583,7 @@ def main() -> int:
     parser.add_argument("--end", type=float, default=10.0)
     parser.add_argument("--sample-sec", type=float, default=2.0, help="seconds between sampled minimap crops")
     parser.add_argument("--url", default=os.environ.get("DROIDIME_MCP_URL", ""))
+    parser.add_argument("--token", default=os.environ.get("DROIDIME_MCP_TOKEN", ""), help="MCP bearer token (DroidIME Settings → Copy MCP token)")
     parser.add_argument("--threshold", type=float, default=0.20, help="minimap pixel diff considered matched (video overlays/resolution keep the floor well above 0)")
     parser.add_argument("--align-attempts", type=int, default=8)
     parser.add_argument("--max-pulses", type=int, default=6, help="joystick pulses per segment before giving up")
@@ -611,7 +616,7 @@ def main() -> int:
         print("error: --url (or $DROIDIME_MCP_URL) is required", file=sys.stderr)
         return 2
 
-    mcp = Mcp(args.url)
+    mcp = Mcp(args.url, args.token)
     mcp.initialize()
     route_path = os.path.join(args.outdir, "route.json")
     route = None

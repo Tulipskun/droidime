@@ -35,7 +35,8 @@ class McpServerEndpointsTest {
         return McpServer(
             port = CloudflareTunnelConfig.LOCAL_PORT,
             executor = ShizukuBridge(context, prefs),
-            endpointPath = endpointPath
+            endpointPath = endpointPath,
+            authToken = TEST_TOKEN
         )
     }
 
@@ -68,13 +69,13 @@ class McpServerEndpointsTest {
 
     @Test
     fun healthzRejectsPostWith405() {
-        val res = send(newServer(), "POST /pixel/healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        val res = send(newServer(), "POST /pixel/healthz HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nConnection: close\r\n\r\n")
         assertEquals(405, res.status)
     }
 
     @Test
     fun screenRejectsPostWith405() {
-        val res = send(newServer(), "POST /pixel/screen HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        val res = send(newServer(), "POST /pixel/screen HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nConnection: close\r\n\r\n")
         assertEquals(405, res.status)
     }
 
@@ -96,7 +97,7 @@ class McpServerEndpointsTest {
     @Test
     fun toolRejectsMissingNameWith400() {
         val body = "{\"arguments\":{}}"
-        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body")
+        val res = send(newServer(), "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body")
         assertEquals(400, res.status)
         assertEquals(-32602, JSONObject(res.body).getJSONObject("error").getInt("code"))
     }
@@ -118,7 +119,42 @@ class McpServerEndpointsTest {
 
     @Test
     fun toolRejectsGetWith405() {
-        val res = send(newServer(), "GET /pixel/tool HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        val res = send(newServer(), "GET /pixel/tool HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $TEST_TOKEN\r\nConnection: close\r\n\r\n")
         assertEquals(405, res.status)
+    }
+
+    @Test
+    fun requestsWithoutTokenAreRejected() {
+        for (request in listOf(
+            "GET /pixel/healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            "GET /pixel/screen HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            "POST /pixel/tool HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )) {
+            val res = send(newServer(), request)
+            assertEquals(401, res.status)
+            assertEquals(-32001, JSONObject(res.body).getJSONObject("error").getInt("code"))
+        }
+    }
+
+    @Test
+    fun wrongTokenIsRejected() {
+        val res = send(newServer(), "GET /pixel/healthz HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer wrong-token\r\nConnection: close\r\n\r\n")
+        assertEquals(401, res.status)
+    }
+
+    @Test
+    fun nonBearerAuthorizationIsRejected() {
+        val res = send(newServer(), "GET /pixel/healthz HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic $TEST_TOKEN\r\nConnection: close\r\n\r\n")
+        assertEquals(401, res.status)
+    }
+
+    @Test
+    fun corsPreflightNeedsNoToken() {
+        val res = send(newServer(), "OPTIONS /pixel HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        assertEquals(204, res.status)
+    }
+
+    private companion object {
+        const val TEST_TOKEN = "test-token"
     }
 }
