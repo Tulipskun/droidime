@@ -41,7 +41,6 @@ class McpServer(
 ) {
     private var serverSocket: ServerSocket? = null
     @Volatile private var running = false
-    @Volatile private var gameAgent: GameAgent? = null
 
     @Synchronized
     fun start() {
@@ -67,8 +66,6 @@ class McpServer(
     fun stop() {
         running = false
         try { serverSocket?.close() } catch (_: Throwable) {}
-        gameAgent?.stop()
-        gameAgent = null
         executor.close()
     }
 
@@ -511,10 +508,8 @@ class McpServer(
                                 "content description, or resource ID. gesture accepts hold_ms to hold the final point " +
                                 "(e.g. a joystick). When a choice is ambiguous or needs " +
                                 "verification, call decision to ask Gemini Decision 2 closed-ended questions about " +
-                                "the current screen, then act on the probabilities. locate asks Decision to find a visual " +
-                                "object on screen over a grid and returns its pixel center and bounds. autoplay runs the built-in Decision " +
-                                "game loop locally. Call list_skills/get_skill (or read MCP resources droidime://skills/<name>) " +
-                                "for bundled playbooks such as honkai-star-rail and aig. For a deterministic multi-step path, send " +
+                                "the current screen, then act on the probabilities. This server only controls the device; " +
+                                "game-specific playbooks belong to a separate skill/plugin. For a deterministic multi-step path, send " +
                                 "click_sequence with all coordinates in one call instead of several tap calls. " +
                                 "act_and_observe runs one action, waits for the UI to settle and returns a screenshot " +
                                 "in a single call; use it only when you need the screen immediately after acting. " +
@@ -539,33 +534,6 @@ class McpServer(
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()
                 result(id, callTool(name, args))
-            }
-
-            "resources/list" -> {
-                validateProtocolHeader(headers)
-                result(id, JSONObject().put("resources", SkillCatalog.resources()))
-            }
-
-            "resources/read" -> {
-                validateProtocolHeader(headers)
-                val uri = params.optString("uri")
-                val name = uri.removePrefix("droidime://skills/")
-                if (uri == name || SkillCatalog.find(name) == null) {
-                    throw ProtocolException("Unknown resource: $uri", -32602)
-                }
-                val text = SkillCatalog.read(executor.appContext(), name)
-                result(
-                    id,
-                    JSONObject().put(
-                        "contents",
-                        JSONArray().put(
-                            JSONObject()
-                                .put("uri", uri)
-                                .put("mimeType", "text/markdown")
-                                .put("text", text)
-                        )
-                    )
-                )
             }
 
             "server/discover" -> result(
@@ -775,143 +743,6 @@ class McpServer(
                         .put("resultType", "complete")
                         .put("content", content)
                         .put("isError", false)
-                }
-
-                "autoplay" -> {
-                    val action = args.optString("action", "status").lowercase()
-                    when (action) {
-                        "start" -> {
-                            val context = executor.appContext()
-                            val apiKey = GeminiKeyStore.read(context)
-                                ?: throw IllegalStateException(
-                                    "Gemini API key is not saved in DroidIME settings"
-                                )
-                            val maxSteps = args.optInt("max_steps", DEFAULT_AUTOPLAY_STEPS)
-                                .coerceIn(1, 10_000)
-                            val agent = GameAgent(context, executor, apiKey)
-                            gameAgent?.stop()
-                            gameAgent = agent
-                            agent.start(maxSteps)
-                            toolJson(
-                                "autoplay started",
-                                JSONObject()
-                                    .put("running", true)
-                                    .put("status", agent.status())
-                                    .put("steps", agent.stepCount())
-                            )
-                        }
-                        "stop" -> {
-                            val agent = gameAgent
-                            agent?.stop()
-                            toolJson(
-                                "autoplay stopped",
-                                JSONObject()
-                                    .put("running", false)
-                                    .put("status", agent?.status() ?: "Stopped")
-                                    .put("steps", agent?.stepCount() ?: 0)
-                            )
-                        }
-                        "status" -> {
-                            val agent = gameAgent
-                            toolJson(
-                                "autoplay status",
-                                JSONObject()
-                                    .put("running", agent?.isRunning() == true)
-                                    .put("status", agent?.status() ?: "Stopped")
-                                    .put("steps", agent?.stepCount() ?: 0)
-                            )
-                        }
-                        else -> throw IllegalArgumentException(
-                            "Unknown autoplay action: $action (use start, stop or status)"
-                        )
-                    }
-                }
-
-                "list_skills" -> {
-                    val skills = JSONArray()
-                    SkillCatalog.list().forEach { skill ->
-                        skills.put(
-                            JSONObject()
-                                .put("name", skill.name)
-                                .put("title", skill.title)
-                                .put("description", skill.description)
-                        )
-                    }
-                    toolJson(
-                        skills.toString(),
-                        JSONObject().put("skills", skills)
-                    )
-                }
-
-                "get_skill" -> {
-                    val name = args.getString("name")
-                    val text = SkillCatalog.read(executor.appContext(), name)
-                    toolJson(text, JSONObject().put("name", name).put("content", text))
-                }
-
-                "locate" -> {
-                    val context = executor.appContext()
-                    val apiKey = GeminiKeyStore.read(context)
-                        ?: throw IllegalStateException(
-                            "Gemini API key is not saved in DroidIME settings"
-                        )
-                    val regionArray = args.optJSONArray("region")
-                    val region = if (regionArray != null && regionArray.length() >= 4) {
-                        intArrayOf(
-                            regionArray.optInt(0, 0),
-                            regionArray.optInt(1, 0),
-                            regionArray.optInt(2, 0),
-                            regionArray.optInt(3, 0)
-                        )
-                    } else {
-                        null
-                    }
-                    val result = VisionLocator.locate(
-                        bridge = executor,
-                        apiKey = apiKey,
-                        target = args.getString("target"),
-                        region = region,
-                        gridInput = args.optInt("grid", 4),
-                        refine = args.optBoolean("refine", true)
-                    )
-                    toolJson(result.toString(), result)
-                }
-
-                "navigate" -> {
-                    val context = executor.appContext()
-                    val apiKey = GeminiKeyStore.read(context)
-                        ?: throw IllegalStateException(
-                            "Gemini API key is not saved in DroidIME settings"
-                        )
-                    val regionArray = args.optJSONArray("region")
-                    val region = if (regionArray != null && regionArray.length() >= 4) {
-                        intArrayOf(
-                            regionArray.optInt(0, 0),
-                            regionArray.optInt(1, 0),
-                            regionArray.optInt(2, 0),
-                            regionArray.optInt(3, 0)
-                        )
-                    } else {
-                        null
-                    }
-                    val result = Navigator.navigate(
-                        bridge = executor,
-                        apiKey = apiKey,
-                        playerTarget = args.optString(
-                            "player_target",
-                            "blue player position cursor arrow"
-                        ),
-                        markerTarget = args.optString(
-                            "marker_target",
-                            "gold treasure chest marker"
-                        ),
-                        region = region,
-                        maxSteps = args.optInt("max_steps", 25).coerceIn(1, 100),
-                        timeoutMs = args.optLong("timeout_ms", 90_000L).coerceIn(2_000L, 300_000L),
-                        stopDistance = args.optInt("stop_distance", 36).coerceIn(8, 160),
-                        holdMs = args.optLong("hold_ms", 1000L).coerceIn(150L, 3_000L)
-                    )
-                    toolJson(result.toString(), result)
                 }
 
                 "decision" -> {
@@ -1263,7 +1094,6 @@ class McpServer(
         // before observing; plain actions no longer pay this at all.
         private const val DEFAULT_SCREENSHOT_MAX_EDGE = 1080
         private const val DEFAULT_SCREENSHOT_QUALITY = 70
-        private const val DEFAULT_AUTOPLAY_STEPS = 300
         private const val DEFAULT_SETTLE_MILLIS = 400L
         private const val DEFAULT_SEQUENCE_DELAY_MILLIS = 50L
         private const val DEFAULT_WAIT_FOR_UI_TIMEOUT_MILLIS = 10_000L

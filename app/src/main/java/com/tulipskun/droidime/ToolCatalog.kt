@@ -132,42 +132,7 @@ object ToolCatalog {
             "max_edge" to integer("longest image edge in pixels, default 1080"),
             "quality" to integer("JPEG quality 10-100, default 70")
         )))
-        put(tool("autoplay", "Start, stop, or query the built-in Gemini Decision 2 game agent on this device. It captures frames, decides direction/turn/jump/dash, and sends Shizuku input locally without MCP round trips. Requires a saved Gemini API key and Shizuku authorization.", schema(
-            "action" to JSONObject().put("type", "string").put("enum", JSONArray(listOf("start", "stop", "status"))).put("description", "start, stop or status; default status"),
-            "max_steps" to integer("maximum loop steps when starting, default 300")
-        )))
         put(tool("ui_hierarchy", "Dump the accessibility hierarchy as XML: text, resource ids and pixel bounds for every visible node. Cheaper than a screenshot and precise enough to tap by bounds.", schema()))
-        put(tool("list_skills", "List the operating skills/playbooks bundled in DroidIME for games and Android control.", schema()))
-        put(tool("get_skill", "Read one bundled skill/playbook by name (see list_skills). Skills contain safe step-by-step guidance for specific games such as Honkai: Star Rail or AIG.", schema(
-            "name" to JSONObject().put("type", "string").put("description", "skill name, e.g. honkai-star-rail, aig, general-android"),
-            required = listOf("name")
-        )))
-        put(tool("locate", "Locate a visual object on the current screen using Gemini Decision 2 over a grid, returning its pixel center, bounds and confidence. Useful for canvas games, icons, chests or images where UI hierarchy has no nodes. Requires a saved Gemini API key.", schema(
-            "target" to JSONObject().put("type", "string").put("description", "object to find, e.g. golden treasure chest or blue confirm button"),
-            "grid" to integer("grid size per pass, 2-6, default 4"),
-            "refine" to JSONObject().put("type", "boolean").put("description", "do a second zoomed pass inside the selected cell, default true"),
-            "region" to JSONObject()
-                .put("type", "array")
-                .put("description", "optional search region [x, y, width, height] in screen pixels, e.g. minimap [0, 60, 450, 260]")
-                .put("minItems", 4)
-                .put("maxItems", 4)
-                .put("items", JSONObject().put("type", "integer").put("minimum", 0)),
-            required = listOf("target")
-        )))
-        put(tool("navigate", "Walk toward a tracked minimap marker using closed-loop vision localization with stuck recovery: locates the player arrow and marker on the minimap, pushes the joystick toward the marker, verifies progress, asks Decision 2 for a sidestep or camera turn when blocked, and repeats until near the marker or timeout. Returns final distance and a trace. Requires a saved Gemini API key.", schema(
-            "marker_target" to JSONObject().put("type", "string").put("description", "marker description on minimap, default golden treasure chest marker"),
-            "player_target" to JSONObject().put("type", "string").put("description", "player arrow description on minimap, default blue player position cursor arrow"),
-            "region" to JSONObject()
-                .put("type", "array")
-                .put("description", "minimap search region [x, y, width, height] in screen pixels; default is relative top-left minimap area")
-                .put("minItems", 4)
-                .put("maxItems", 4)
-                .put("items", JSONObject().put("type", "integer").put("minimum", 0)),
-            "max_steps" to integer("maximum navigation steps, default 25"),
-            "timeout_ms" to integer("maximum runtime in milliseconds, default 90000"),
-            "stop_distance" to integer("stop when marker is this many minimap pixels from player, default 36"),
-            "hold_ms" to integer("joystick hold per step in milliseconds, default 1000")
-        )))
         put(tool("decision", "Ask Gemini Decision 2 closed-ended questions about the current screen and get calibrated answers back. Use it to choose or verify the next action, then act with tap, find_and_tap, input_text or another MCP tool. Optionally pass `images` (base64 [{data, mime_type}]) to judge caller-supplied image pairs — e.g. current minimap crop vs target minimap crop from a walkthrough video — instead of, or in addition to, the live screenshot. Requires a Gemini API key saved in DroidIME settings.", schema(
             "questions" to JSONObject()
                 .put("type", "object")
