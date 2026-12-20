@@ -16,11 +16,14 @@ class ToolCatalogTest {
         throw AssertionError("tool $name is missing from the catalog")
     }
 
+    private fun strings(array: org.json.JSONArray): List<String> =
+        (0 until array.length()).map { array.getString(it) }
+
     @Test
     fun ratioTapIsAdvertisedWithFractions() {
         assertTrue(ToolCatalog.hasTool("tap_ratio"))
         val schema = tool("tap_ratio").getJSONObject("inputSchema")
-        assertEquals(listOf("x", "y"), schema.getJSONArray("required").toList())
+        assertEquals(listOf("x", "y"), strings(schema.getJSONArray("required")))
         val x = schema.getJSONObject("properties").getJSONObject("x")
         assertEquals("number", x.getString("type"))
         assertEquals(0, x.getInt("minimum"))
@@ -33,7 +36,7 @@ class ToolCatalogTest {
         val schema = tool("drag").getJSONObject("inputSchema")
         assertEquals(
             listOf("from_x", "from_y", "to_x", "to_y"),
-            schema.getJSONArray("required").toList()
+            strings(schema.getJSONArray("required"))
         )
         val props = schema.getJSONObject("properties")
         for (key in listOf("press_ms", "hold_ms", "duration_ms")) {
