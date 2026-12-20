@@ -37,6 +37,21 @@ object ToolCatalog {
             "hold_ms" to integer("how long to hold the final point in milliseconds before lifting, default 0"),
             required = listOf("points")
         )))
+        put(tool("tap_ratio", "Tap by screen fraction (0..1): x=0.5 is the horizontal centre, y=0.92 is near the bottom. Use this when a coordinate was read off a downscaled screenshot, so no pixel rescaling is needed. Prefer it over `tap` for canvas games.", schema(
+            "x" to ratio("horizontal fraction of the screen width, 0..1, e.g. 0.5"),
+            "y" to ratio("vertical fraction of the screen height, 0..1, e.g. 0.92"),
+            required = listOf("x", "y")
+        )))
+        put(tool("drag", "Long-press at one point, move, and release at another — for drag-and-drop (picking up a card and dropping it on a slot). A tap or a quick swipe is ignored by such UIs. press_ms holds the grab at the source.", schema(
+            "from_x" to pixel("source horizontal pixel offset, e.g. 870"),
+            "from_y" to pixel("source vertical pixel offset, e.g. 880"),
+            "to_x" to pixel("target horizontal pixel offset, e.g. 1295"),
+            "to_y" to pixel("target vertical pixel offset, e.g. 400"),
+            "press_ms" to integer("how long to hold the source before moving, default 800, minimum 200"),
+            "hold_ms" to integer("how long to hold the target before releasing, default 400"),
+            "duration_ms" to integer("travel time between the two points, default 600"),
+            required = listOf("from_x", "from_y", "to_x", "to_y")
+        )))
         put(tool("multi_touch", "Execute multiple concurrent touch paths.", schema(
             "pointers" to pointerArray(),
             required = listOf("pointers")
@@ -222,6 +237,13 @@ object ToolCatalog {
         JSONObject()
             .put("type", "integer")
             .put("minimum", 0)
+            .put("description", description)
+
+    private fun ratio(description: String): JSONObject =
+        JSONObject()
+            .put("type", "number")
+            .put("minimum", 0)
+            .put("maximum", 1)
             .put("description", description)
 
     private fun schema(

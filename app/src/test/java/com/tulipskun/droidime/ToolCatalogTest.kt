@@ -1,0 +1,51 @@
+package com.tulipskun.droidime
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Plain JVM tests for the tool schemas the MCP clients read. */
+class ToolCatalogTest {
+    private fun tool(name: String): JSONObject {
+        val tools = ToolCatalog.definitions()
+        for (i in 0 until tools.length()) {
+            val t = tools.getJSONObject(i)
+            if (t.optString("name") == name) return t
+        }
+        throw AssertionError("tool $name is missing from the catalog")
+    }
+
+    @Test
+    fun ratioTapIsAdvertisedWithFractions() {
+        assertTrue(ToolCatalog.hasTool("tap_ratio"))
+        val schema = tool("tap_ratio").getJSONObject("inputSchema")
+        assertEquals(listOf("x", "y"), schema.getJSONArray("required").toList())
+        val x = schema.getJSONObject("properties").getJSONObject("x")
+        assertEquals("number", x.getString("type"))
+        assertEquals(0, x.getInt("minimum"))
+        assertEquals(1, x.getInt("maximum"))
+    }
+
+    @Test
+    fun dragIsAdvertisedWithSourceAndTarget() {
+        assertTrue(ToolCatalog.hasTool("drag"))
+        val schema = tool("drag").getJSONObject("inputSchema")
+        assertEquals(
+            listOf("from_x", "from_y", "to_x", "to_y"),
+            schema.getJSONArray("required").toList()
+        )
+        val props = schema.getJSONObject("properties")
+        for (key in listOf("press_ms", "hold_ms", "duration_ms")) {
+            assertEquals("integer", props.getJSONObject(key).getString("type"))
+        }
+    }
+
+    @Test
+    fun existingToolsStillHaveSchemas() {
+        for (name in listOf("tap", "gesture", "swipe", "screenshot", "observe", "wait_still")) {
+            assertTrue("$name missing", ToolCatalog.hasTool(name))
+            assertEquals("object", tool(name).getJSONObject("inputSchema").getString("type"))
+        }
+    }
+}

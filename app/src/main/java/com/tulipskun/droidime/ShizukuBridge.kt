@@ -370,6 +370,20 @@ class ShizukuBridge(
     }
 
     /**
+     * Taps a fraction of the screen (0..1), so a caller that read a coordinate
+     * off a downscaled screenshot does not have to rescale it into device
+     * pixels itself. Device-pixel taps stay available through [tap].
+     */
+    fun tapRatio(x: Double, y: Double) {
+        require(x in 0.0..1.0) { "x ratio must be between 0 and 1" }
+        require(y in 0.0..1.0) { "y ratio must be between 0 and 1" }
+        val size = screenSize()
+        val px = (x * size.width).toInt().coerceIn(0, size.width - 1)
+        val py = (y * size.height).toInt().coerceIn(0, size.height - 1)
+        tap(px.toString(), py.toString())
+    }
+
+    /**
      * Taps a list of pixel coordinates back to back in one call, with a fixed gap
      * between taps. Mirrors ARTEMIS's click_sequence: the point is to collapse N
      * deterministic taps into a single MCP round trip.
@@ -529,6 +543,73 @@ class ShizukuBridge(
             } finally {
                 positions[0][0] = xs[points.length() - 1]
                 positions[0][1] = ys[points.length() - 1]
+
+                injectMotionEvent(
+                    createMotionEvent(downTime, MotionEvent.ACTION_UP, pointerIds, positions)
+                )
+            }
+        }
+    }
+
+    /**
+     * Long-press then move: the only reliable way to pick up a card and drop it
+     * somewhere else (drag-and-drop UIs ignore a tap or a quick swipe). Holds the
+     * source for [pressMs] so the UI registers the grab, moves in [steps]
+     * interpolated moves, then holds the target for [holdMs] before lifting.
+     */
+    fun drag(
+        fromX: String,
+        fromY: String,
+        toX: String,
+        toY: String,
+        pressMs: Long = 800L,
+        holdMs: Long = 400L,
+        durationMs: Long = 600L
+    ) {
+        require(pressMs >= 200L) { "press_ms must be >= 200" }
+        require(holdMs >= 0L) { "hold_ms must be >= 0" }
+        require(durationMs >= 0L) { "duration_ms must be >= 0" }
+
+        val size = screenSize()
+        val x0 = toPixel(fromX, size.width)
+        val y0 = toPixel(fromY, size.height)
+        val x1 = toPixel(toX, size.width)
+        val y1 = toPixel(toY, size.height)
+
+        overlay?.showSwipe(x0, y0, x1, y1)
+
+        synchronized(lock) {
+            ensureReady()
+
+            val downTime = SystemClock.uptimeMillis()
+            val pointerIds = intArrayOf(0)
+            val positions = arrayOf(intArrayOf(x0, y0))
+
+            injectMotionEvent(
+                createMotionEvent(downTime, MotionEvent.ACTION_DOWN, pointerIds, positions)
+            )
+
+            try {
+                // The grab: a drag-and-drop surface needs the hold at the source,
+                // otherwise the gesture is read as a scroll or a tap.
+                Thread.sleep(pressMs)
+
+                val stepDelay = if (durationMs > 0) durationMs / DRAG_STEPS else 0L
+                for (step in 1..DRAG_STEPS) {
+                    val fraction = step.toFloat() / DRAG_STEPS
+                    positions[0][0] = (x0 + (x1 - x0) * fraction).toInt()
+                    positions[0][1] = (y0 + (y1 - y0) * fraction).toInt()
+
+                    injectMotionEvent(
+                        createMotionEvent(downTime, MotionEvent.ACTION_MOVE, pointerIds, positions)
+                    )
+                    if (stepDelay > 0) Thread.sleep(stepDelay)
+                }
+
+                if (holdMs > 0L) Thread.sleep(holdMs)
+            } finally {
+                positions[0][0] = x1
+                positions[0][1] = y1
 
                 injectMotionEvent(
                     createMotionEvent(downTime, MotionEvent.ACTION_UP, pointerIds, positions)
@@ -1137,15 +1218,40 @@ class ShizukuBridge(
         return out.toByteArray()
     }
 
+    /**
+     * A frame plus the exact scale it was produced at. Callers that measure a
+     * coordinate on the returned image can multiply by [scale] (device pixels
+     * per image pixel) instead of guessing, which is what produced off-by-60px
+     * taps on a downscaled screenshot.
+     */
+    data class ScreenshotFrame(
+        val bytes: ByteArray,
+        val width: Int,
+        val height: Int,
+        val deviceWidth: Int,
+        val deviceHeight: Int
+    ) {
+        val scale: Double
+            get() = if (width == 0) 1.0 else deviceWidth.toDouble() / width.toDouble()
+    }
+
     /** Fast screenshot for MCP vision: JPEG by default, bounded to [maxEdge]. */
     fun screenshotImage(
         format: String = "jpeg",
         maxEdge: Int = DEFAULT_SCREENSHOT_EDGE,
         quality: Int = DEFAULT_SCREENSHOT_QUALITY
-    ): ByteArray {
+    ): ByteArray = screenshotFrame(format, maxEdge, quality).bytes
+
+    fun screenshotFrame(
+        format: String = "jpeg",
+        maxEdge: Int = DEFAULT_SCREENSHOT_EDGE,
+        quality: Int = DEFAULT_SCREENSHOT_QUALITY
+    ): ScreenshotFrame {
         require(maxEdge in 160..4096) { "max_edge must be between 160 and 4096" }
         require(quality in 10..100) { "quality must be between 10 and 100" }
         val source = captureScreenBitmap()
+        val deviceWidth = source.width
+        val deviceHeight = source.height
         val longest = maxOf(source.width, source.height)
         val scaled = if (longest <= maxEdge) {
             source
@@ -1158,7 +1264,15 @@ class ShizukuBridge(
                 true
             )
         }
-        return encodeBitmap(source, scaled, format, quality)
+        val width = scaled.width
+        val height = scaled.height
+        return ScreenshotFrame(
+            bytes = encodeBitmap(source, scaled, format, quality),
+            width = width,
+            height = height,
+            deviceWidth = deviceWidth,
+            deviceHeight = deviceHeight
+        )
     }
 
     /**
@@ -1427,6 +1541,7 @@ class ShizukuBridge(
         private const val MAX_UI_NODES = 250
         private const val TAP_HOLD_MILLIS = 40L
         private const val SWIPE_STEPS = 12
+        private const val DRAG_STEPS = 10
         private const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT = 1
         private const val COMMAND_TIMEOUT_SECONDS = 15L
         private const val INSTALL_TIMEOUT_SECONDS = 120L

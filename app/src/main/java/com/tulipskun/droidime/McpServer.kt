@@ -612,6 +612,25 @@ class McpServer(
                     )
                 }
 
+                "tap_ratio" -> toolText("tap_ratio completed") {
+                    executor.tapRatio(args.getDouble("x"), args.getDouble("y"))
+                }
+
+                "drag" -> toolText("drag completed") {
+                    executor.drag(
+                        args.getString("from_x"),
+                        args.getString("from_y"),
+                        args.getString("to_x"),
+                        args.getString("to_y"),
+                        pressMs = args.optLong("press_ms", 800L)
+                            .coerceIn(200L, 5_000L),
+                        holdMs = args.optLong("hold_ms", 400L)
+                            .coerceIn(0L, 5_000L),
+                        durationMs = args.optLong("duration_ms", 600L)
+                            .coerceIn(0L, 5_000L)
+                    )
+                }
+
                 "multi_touch" -> toolText("multi_touch completed") {
                     executor.multiTouch(args.getJSONArray("pointers"))
                 }
@@ -728,15 +747,27 @@ class McpServer(
                     val content = JSONArray().put(toolTextItem(summary.toString()))
                     if (args.optBoolean("include_image", true)) {
                         val format = args.optString("format", "jpeg").lowercase()
-                        val bytes = executor.screenshotImage(
+                        val frame = executor.screenshotFrame(
                             format = format,
                             maxEdge = args.optInt("max_edge", DEFAULT_SCREENSHOT_MAX_EDGE),
                             quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY)
                         )
+                        summary.put(
+                            "frame",
+                            JSONObject()
+                                .put("image_width", frame.width)
+                                .put("image_height", frame.height)
+                                .put("device_width", frame.deviceWidth)
+                                .put("device_height", frame.deviceHeight)
+                                .put("scale", frame.scale)
+                        )
                         content.put(
                             JSONObject()
                                 .put("type", "image")
-                                .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                                .put(
+                                    "data",
+                                    Base64.encodeToString(frame.bytes, Base64.NO_WRAP)
+                                )
                                 .put("mimeType", if (format == "png") "image/png" else "image/jpeg")
                         )
                     }
@@ -952,23 +983,34 @@ class McpServer(
 
                 "screenshot" -> {
                     val format = args.optString("format", "jpeg").lowercase()
-                    val bytes = executor.screenshotImage(
+                    val frame = executor.screenshotFrame(
                         format = format,
                         maxEdge = args.optInt("max_edge", DEFAULT_SCREENSHOT_MAX_EDGE),
                         quality = args.optInt("quality", DEFAULT_SCREENSHOT_QUALITY)
                     )
                     val mimeType = if (format == "png") "image/png" else "image/jpeg"
+                    val geometry = JSONObject()
+                        .put("image_width", frame.width)
+                        .put("image_height", frame.height)
+                        .put("device_width", frame.deviceWidth)
+                        .put("device_height", frame.deviceHeight)
+                        .put("scale", frame.scale)
 
                     JSONObject()
                         .put("resultType", "complete")
                         .put(
                             "content",
-                            JSONArray().put(
-                                JSONObject()
-                                    .put("type", "image")
-                                    .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
-                                    .put("mimeType", mimeType)
-                            )
+                            JSONArray()
+                                .put(toolTextItem("frame " + geometry))
+                                .put(
+                                    JSONObject()
+                                        .put("type", "image")
+                                        .put(
+                                            "data",
+                                            Base64.encodeToString(frame.bytes, Base64.NO_WRAP)
+                                        )
+                                        .put("mimeType", mimeType)
+                                )
                         )
                         .put("isError", false)
                 }

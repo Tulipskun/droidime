@@ -73,6 +73,26 @@ To re-verify: crop the top-right HUD strip (x 55%-100%, y 0%-22%) and count icon
 - App launch -> HoYoverse/Cognosphere splash -> possible resource download/update screen (wait, check percentage) -> login/account or notice dialogs -> main menu / lobby.
 - Once the main HUD is visible, identify the user's requested task (menu navigation, daily claims, battle, etc.) and confirm with the user before spending stamina/currency or making irreversible choices.
 
+## Currency Wars rules — verified from the wiki (2026-12-20)
+Source: honkai-star-rail.fandom.com `Currency Wars/Nodes`, `.../Voyage Into the Canvas/Characters`.
+
+- **Positions matter most.** Characters are `on-field`, `off-field` or `on/off-field`. An on-field unit placed in the back **does nothing** in battle (only its bond/support item counts); an off-field unit placed in front loses its whole kit. Off-field dealers target the strongest enemy, off-field buffers buff the strongest on-field unit, shields/heals favour low-HP front units. Put tanks/DPS in the **front row (y≈400)** and supports (Robin, Black Swan, Pearl, Lingsha…) in the **back row (y≈684–693)**. The game shows a warning icon on a mis-placed card.
+- **Star levels**: 3 copies of the same character at the same rarity merge into 2★ (9 copies → 3★). Shop always sells 1★.
+- **Shop cost by rarity**: grey 1, green 2, blue 3, purple 4, gold 5 gold.
+- **Store drop rates by Level** — 1: 100% 1-cost; 4: 65/25/10 (1/2/3-cost); 5: 45/33/20/2% (adds 4-cost); 7: 19/30/40/10/1%; 9: 15/20/25/30/10%; 10: 5/10/20/40/25%. **Buying EXP to Lv4 is the single biggest power spike** (2-costs at 25%, 3-costs at 10%).
+- **Node pattern**: Plane 1 = Reward, Reward, Strategy/Combat, Combat, Supply, Combat, Encounter, Reward, Boss. Planes 2–3 = Combat, Strategy/Combat, Supply, Combat, Encounter, Reward, Boss.
+- **Supply node is free value**: always take it — pick 1 of 5 characters + a basic equipment; offers scale with Level. Never skip.
+- **Two cycles per combat/boss node** (Action Value 150/180 plane 1, 125/150 plane 2, 100/150 plane 3). If a node isn't cleared you still take HP damage: 5 (10 boss) plane 1, 10 (15) plane 2, 15 (20) plane 3. A fallen unit revives for 15 AV (35 after A3) — sustain/shields save cycles.
+- **Reward nodes** are free: easy enemies, no time limit, drop gold and ores. They keep your win streak but don't increase it.
+- **Encounter nodes** offer easy vs hard; from A3/A4 a minimum clear % is required and missing it costs much more HP. On a fragile run pick easy.
+- **Bosses**: 2 phases planes 1–2, 3 phases plane 3; under 1 cycle left the squad gets Ultimate Instant (200% dmg).
+- **Strategy pick** comes after the first Combat of each plane (3 options, one rarity band). Gold/prismatic strategies raise enemy difficulty by 3/6; only take them when the squad is ahead.
+
+## Interaction pitfalls found on this device (2026-12-20)
+- Tap coordinates must be read from a **max_edge 2400 screenshot**; reading the 1080-wide preview and scaling by ×2.22 landed ~60px high (hit the reward row instead of the button). Buttons sit lower than their caption.
+- Bench→field is a long-press drag (`gesture`, ~900ms hold at source, intermediate points, hold 400–500ms on the slot). A plain tap or a short swipe leaves the card on the bench.
+- A single tap can be swallowed during animations; if a screen doesn't change, re-observe before tapping again rather than repeating blind taps.
+
 ## Map and treasure workflow (Penacony snapshot)
 - Open the map from the minimap icon at top-left of the HUD. The map opens on Penacony (`ภาพรวม Penacony`).
 - Tap an area in the right-hand area list, then tap the chest counter at the top-left of the map to expand its breakdown:
