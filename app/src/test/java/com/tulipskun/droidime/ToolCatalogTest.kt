@@ -1,11 +1,17 @@
 package com.tulipskun.droidime
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
-/** Plain JVM tests for the tool schemas the MCP clients read. */
+/** Tool schemas the MCP clients read. Robolectric provides org.json. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class ToolCatalogTest {
     private fun tool(name: String): JSONObject {
         val tools = ToolCatalog.definitions()
@@ -16,7 +22,7 @@ class ToolCatalogTest {
         throw AssertionError("tool $name is missing from the catalog")
     }
 
-    private fun strings(array: org.json.JSONArray): List<String> =
+    private fun strings(array: JSONArray): List<String> =
         (0 until array.length()).map { array.getString(it) }
 
     @Test
