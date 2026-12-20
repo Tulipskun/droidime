@@ -812,6 +812,14 @@ class McpServer(
                     toolJson(response.toString(), response)
                 }
 
+                "read_screen" -> {
+                    val text = executor.readScreen(
+                        maxEdge = args.optInt("max_edge", DEFAULT_READ_SCREEN_MAX_EDGE)
+                            .coerceIn(320, 4096)
+                    )
+                    toolJson(text.toString(), text)
+                }
+
                 "screenshot" -> {
                     val format = args.optString("format", "jpeg").lowercase()
                     val frame = executor.screenshotFrame(
@@ -1093,6 +1101,9 @@ class McpServer(
         // Only used by the opt-in act_and_observe tool. ARTEMIS settles 400ms
         // before observing; plain actions no longer pay this at all.
         private const val DEFAULT_SCREENSHOT_MAX_EDGE = 1080
+        // OCR wants more pixels than a vision preview: card names and numbers
+        // are small, and 1080 makes them unreadable.
+        private const val DEFAULT_READ_SCREEN_MAX_EDGE = 1600
         private const val DEFAULT_SCREENSHOT_QUALITY = 70
         private const val DEFAULT_SETTLE_MILLIS = 400L
         private const val DEFAULT_SEQUENCE_DELAY_MILLIS = 50L

@@ -82,7 +82,11 @@ object ToolCatalog {
             "poll_ms" to integer("capture interval in milliseconds, default 300"),
             "threshold" to JSONObject().put("type", "number").put("description", "mean normalized pixel difference (0-1) below which a frame is considered unchanged, default 0.01")
         )))
-        put(tool("screenshot", "Capture the current screen. Defaults to fast JPEG (max edge 1080, quality 70) to keep latency and vision tokens low. Prefer inspect_ui or ui_hierarchy for exact text, IDs and bounds when the app exposes nodes; for canvas games or apps with no accessible nodes, use screenshot (and decision) as the primary observation. Raise max_edge or use format=png only when fine visual detail is required.", schema(
+        put(tool("read_screen", "Read the current screen as text instead of an image: returns every recognised word and line with device-pixel coordinates (x, y, bounds). Use this for canvas games and other surfaces that expose no accessibility nodes, so the screen can be handled as data rather than a picture. Runs on-device OCR (Latin script). Prefer inspect_ui/ui_hierarchy when the app has real nodes: this is slower.", schema(
+            "max_edge" to integer("longest image edge fed to OCR, default 1600, range 320-4096; lower is faster but may miss small text"),
+            required = emptyList()
+        )))
+        put(tool("screenshot", "Capture the current screen. Defaults to fast JPEG (max edge 1080, quality 70) to keep latency and vision tokens low. Prefer read_screen when you only need the text, and inspect_ui/ui_hierarchy when the app exposes nodes; use screenshot (and decision) only when actual pixels matter.", schema(
             "format" to JSONObject()
                 .put("type", "string")
                 .put("enum", JSONArray(listOf("jpeg", "png")))

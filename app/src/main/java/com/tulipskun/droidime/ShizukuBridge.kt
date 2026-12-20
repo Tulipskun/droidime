@@ -36,6 +36,7 @@ class ShizukuBridge(
     private val overlay: PointerOverlay? = null
 ) {
     private val lock = Any()
+    private val reader = ScreenReader()
 
     fun preferences(): SharedPreferences = preferences
 
@@ -1241,6 +1242,43 @@ class ShizukuBridge(
         maxEdge: Int = DEFAULT_SCREENSHOT_EDGE,
         quality: Int = DEFAULT_SCREENSHOT_QUALITY
     ): ByteArray = screenshotFrame(format, maxEdge, quality).bytes
+
+    /**
+     * Reads the screen as text. Canvas games expose no accessibility nodes, so
+     * this is the only way to report them as structured data rather than an
+     * image. Coordinates come back in device pixels, matching `tap`.
+     */
+    fun readScreen(maxEdge: Int = 1600): JSONObject {
+        require(maxEdge in 320..4096) { "max_edge must be between 320 and 4096" }
+        val source = captureScreenBitmap()
+        val scale = if (maxOf(source.width, source.height) <= maxEdge) {
+            1f
+        } else {
+            maxEdge.toFloat() / maxOf(source.width, source.height)
+        }
+        val scaled = if (scale == 1f) {
+            source
+        } else {
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).toInt().coerceAtLeast(1),
+                (source.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        }
+        val backScale = source.width.toFloat() / scaled.width.toFloat()
+        try {
+            val words = reader.read(scaled, backScale)
+            return JSONObject()
+                .put("width", source.width)
+                .put("height", source.height)
+                .put("words", ScreenReader.toJson(words))
+                .put("lines", JSONArray(ScreenReader.lines(words)))
+        } finally {
+            if (scaled !== source) scaled.recycle()
+            source.recycle()
+        }
+    }
 
     fun screenshotFrame(
         format: String = "jpeg",
